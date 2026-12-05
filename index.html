@@ -8461,9 +8461,9 @@ function printProfessionLedger(outMode){
     const settleS=rate?remS+remU*rate:null,settleU=rate?remU+remS/rate:null;
     let rows='';
     cur.forEach((c,idx)=>{const arr=itemsOf(c);
-        rows+=idx>0?'<tr class="currency-break"><td colspan="6"></td></tr>':'';
-        rows+=arr.map(x=>`<tr><td>${esc(x.name)}</td><td>${fmt(x.qty,'USD')}</td><td>${esc(x.unit)}</td><td>${money(x.price,c)}</td><td>${c}</td><td>${money(x.qty*x.price,c)}</td></tr>`).join('')||`<tr><td colspan="6">لا توجد بنود</td></tr>`;
-        rows+=`<tr class="subtotal"><td colspan="5">المجموع</td><td>${money(sum(arr,x=>x.qty*x.price),c)}</td></tr>`;});
+        rows+=idx>0?'<tr class="currency-break"><td colspan="7"></td></tr>':'';
+        rows+=arr.map(x=>`<tr><td>${esc(x.name)}</td><td>${fmt(x.qty,'USD')}</td><td>${esc(x.unit)}</td><td>${money(x.price,c)}</td><td>${c}</td><td>${money(x.qty*x.price,c)}</td><td>${esc(x.notes||'—')}</td></tr>`).join('')||`<tr><td colspan="7">لا توجد بنود</td></tr>`;
+        rows+=`<tr class="subtotal"><td colspan="5">المجموع</td><td>${money(sum(arr,x=>x.qty*x.price),c)}</td><td></td></tr>`;});
     let pays='';
     cur.forEach((c,idx)=>{const arr=paysOf(c);
         pays+=idx>0?'<tr class="currency-break"><td colspan="3"></td></tr>':'';
@@ -8474,14 +8474,188 @@ function printProfessionLedger(outMode){
     const phone=String(plExternalMode?(ws&&ws._external&&ws._external.phone)||'':getProfessionPhone(t)).trim();
     const phoneHtml=phone?` — <bdi dir="ltr">${esc(phone)}</bdi>`:'';
     const css=`@page{margin:10mm 12mm;@bottom-center{content:counter(page) " / " counter(pages);font-size:10px;color:#64748b}}body{font-family:Arial;padding:25px;color:#172033}h2{text-align:center;margin:0 0 14px}.meta{background:#f1f5f9;padding:12px;border-radius:8px}table{width:100%;border-collapse:collapse;margin:10px 0 18px;font-size:13px}tr{page-break-inside:avoid}thead{display:table-header-group}td,th{border:1px solid #94a3b8;padding:7px;text-align:center}.head th{background:#e2e8f0}.currency-break td{border-top:3px solid #334155;background:#fff;height:5px;padding:0}.subtotal td{background:#f1f5f9;font-weight:bold}.summary{border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-top:12px;line-height:2}.settle{margin-top:12px;padding:12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px}.settle p{margin:5px 0}.muted{font-size:11px;color:#64748b;margin-top:8px}@media print{body{padding:8mm}}`;
-    const body=`<h2>كشف حساب</h2><div class="meta">${plExternalMode?'معلم خارجي':'الورشة: '+esc(ws.name)}　 |　 المعلم: ${esc(t)}${phoneHtml}　 |　 التاريخ: ${date}</div><h3>البنود</h3><table><tr class="head"><th>البند</th><th>الكمية</th><th>الوحدة</th><th>سعر الوحدة</th><th>العملة</th><th>الإجمالي</th></tr>${rows}</table><h3>الدفعات</h3><table><tr class="head"><th>التاريخ</th><th>المبلغ</th><th>ملاحظات</th></tr>${pays}</table><div class="summary"><b>المتبقي:</b><br>${remLines}</div>${settle}`;
+    const body=`<h2>كشف حساب</h2><div class="meta">${plExternalMode?'معلم خارجي':'الورشة: '+esc(ws.name)}　 |　 المعلم: ${esc(t)}${phoneHtml}　 |　 التاريخ: ${date}</div><h3>البنود</h3><table><tr class="head"><th>البند</th><th>الكمية</th><th>الوحدة</th><th>سعر الوحدة</th><th>العملة</th><th>الإجمالي</th><th>ملاحظات</th></tr>${rows}</table><h3>الدفعات</h3><table><tr class="head"><th>التاريخ</th><th>المبلغ</th><th>ملاحظات</th></tr>${pays}</table><div class="summary"><b>المتبقي:</b><br>${remLines}</div>${settle}`;
     if(outMode==='share'){plSharePdf(body,`كشف_حساب_${String(t).replace(/[\\/:*?"<>|]/g,'_')}_${date}.pdf`,`كشف حساب ${t}`,phone);return;}
     const w=window.open('','_blank');
     w.document.write(`<html dir="rtl"><meta charset="utf-8"><title>كشف حساب ${esc(t)}</title><style>${css}</style>${body}</html>`);
     w.document.close();w.onload=()=>w.print();
 }
 
-function exportProfessionLedgerExcel(){
+async function exportProfessionLedgerExcel(){
+    const ws=plCurrent(),teacher=document.getElementById('plTeacher')?.value,l=(ws&&teacher)?plLedger(ws,teacher):null;
+    if(!ws||!teacher||!l)return;
+    if(typeof ExcelJS==='undefined'){exportProfessionLedgerExcelLegacy();return;}
+    try{
+        // ===== نفس منطق نموذج الطباعة بالضبط =====
+        const num=v=>Number(v)||0,date=todayISO();
+        const itemsOf=c=>l.items.filter(x=>x.currency===c),paysOf=c=>l.payments.filter(x=>x.currency===c);
+        const dueOf=c=>itemsOf(c).reduce((s,x)=>s+num(x.qty)*num(x.price),0),paidOf=c=>paysOf(c).reduce((s,x)=>s+num(x.amount),0);
+        const hasU=dueOf('USD')!==0||paidOf('USD')!==0,hasS=dueOf('SYP')!==0||paidOf('SYP')!==0;
+        // العملة التي كيّالها ودفعاتها صفر لا تدخل الملف ولا تُسأل عن معادلها
+        let cur=['USD','SYP'].filter(c=>c==='USD'?hasU:hasS);
+        const both=cur.length===2;
+        if(!cur.length)cur=['USD','SYP'];
+        let rate=0,mode='';
+        if(both){const choice=plRatePrompt(date);if(choice===null){showToast('تم إلغاء التصدير','ℹ️');return;}rate=choice.rate;mode=choice.mode;}
+        const remU=dueOf('USD')-paidOf('USD'),remS=dueOf('SYP')-paidOf('SYP');
+        const phone=String(plExternalMode?((ws&&ws._external&&ws._external.phone)||''):(typeof getProfessionPhone==='function'?getProfessionPhone(teacher):'')).trim();
+
+        // تنسيق الأرقام: بدون أصفار بعد الفاصلة + رمز العملة كما في الطباعة
+        const SYM={USD:' $',SYP:' ل.س'};
+        const fmtFor=(v,c)=>{const sym=c?`" ${c==='SYP'?'ل.س':'$'}"`:'';const base=(Math.abs(num(v)%1)<1e-9)?'#,##0':'#,##0.##';return `${base}${sym};[Red]-${base}${sym}`;};
+        const fmtPlain=v=>(Math.abs(num(v)%1)<1e-9)?'#,##0':'#,##0.##';
+
+        const wb=new ExcelJS.Workbook();
+        wb.creator='إدارة الورشة';wb.title=`كشف حساب ${teacher}`;wb.subject=ws.name||'الورشة';wb.created=new Date();
+        const sh=wb.addWorksheet('كشف حساب',{views:[{rightToLeft:true,showGridLines:false}]});
+        sh.columns=[{width:30},{width:15},{width:11},{width:15},{width:10},{width:17},{width:28}];
+        const COLS=7,FONT='Arial';
+        const gray={style:'thin',color:{argb:'FF94A3B8'}},soft={style:'thin',color:{argb:'FFCBD5E1'}};
+        const bAll={top:gray,bottom:gray,left:gray,right:gray};
+        const solid=argb=>({type:'pattern',pattern:'solid',fgColor:{argb}});
+        const rtl={horizontal:'right',vertical:'center',wrapText:true,readingOrder:'rtl'};
+        const mid={horizontal:'center',vertical:'center',wrapText:true};
+        const fnt=(o={})=>({name:FONT,size:11,color:{argb:'FF172033'},...o});
+        let r=0;
+        const next=()=>++r;
+        const mergeRow=(row,a,b)=>{if(b>a)sh.mergeCells(row,a,row,b);};
+        const styleRow=(row,fill,font,align,border,from=1,to=COLS)=>{for(let c=from;c<=to;c++){const cell=sh.getCell(row,c);if(fill)cell.fill=solid(fill);cell.font=font;cell.alignment=align;if(border)cell.border=border;}};
+
+        // العنوان: كشف حساب
+        let row=next();mergeRow(row,1,COLS);sh.getCell(row,1).value='كشف حساب';
+        styleRow(row,null,fnt({size:20,bold:true,color:{argb:'FF172033'}}),{horizontal:'center',vertical:'center'});sh.getRow(row).height=34;
+
+        // السطر التعريفي (نفس نص الطباعة)
+        row=next();mergeRow(row,1,COLS);
+        sh.getCell(row,1).value=`${plExternalMode?'معلم خارجي':'الورشة: '+(ws.name||'—')}   |   المعلم: ${teacher}${phone?' — '+phone:''}   |   التاريخ: ${date}`;
+        styleRow(row,'FFF1F5F9',fnt({size:11.5,bold:true}),rtl,{top:soft,bottom:soft,left:soft,right:soft});sh.getRow(row).height=30;
+        next();sh.getRow(r).height=8;
+
+        // ===== جدول البنود =====
+        row=next();mergeRow(row,1,COLS);sh.getCell(row,1).value='البنود';
+        styleRow(row,null,fnt({size:14,bold:true}),{horizontal:'right',vertical:'center',readingOrder:'rtl'});sh.getRow(row).height=24;
+        row=next();
+        ['البند','الكمية','الوحدة','سعر الوحدة','العملة','الإجمالي','ملاحظات'].forEach((t,i)=>{sh.getCell(row,i+1).value=t;});
+        styleRow(row,'FFE2E8F0',fnt({size:11,bold:true}),{horizontal:'center',vertical:'center',wrapText:true,readingOrder:'rtl'},bAll);sh.getRow(row).height=26;
+        const itemSub={};
+        const breakRow=(cols)=>{const rr=next();sh.getRow(rr).height=6;for(let c=1;c<=cols;c++){const cell=sh.getCell(rr,c);cell.border={top:{style:'thick',color:{argb:'FF334155'}}};}return rr;};
+        cur.forEach((c,idx)=>{
+            if(idx>0)breakRow(COLS);
+            const arr=itemsOf(c);const first=r+1;
+            if(!arr.length){const rr=next();mergeRow(rr,1,COLS);sh.getCell(rr,1).value='لا توجد بنود';styleRow(rr,null,fnt({color:{argb:'FF64748B'}}),mid,bAll);sh.getRow(rr).height=22;}
+            arr.forEach(x=>{
+                const rr=next(),qty=num(x.qty),price=num(x.price);
+                sh.getCell(rr,1).value=x.name||'—';sh.getCell(rr,2).value=qty;sh.getCell(rr,3).value=x.unit||'—';
+                sh.getCell(rr,4).value=price;sh.getCell(rr,5).value=c;
+                sh.getCell(rr,6).value={formula:`B${rr}*D${rr}`,result:qty*price};
+                sh.getCell(rr,7).value=x.notes||'—';
+                styleRow(rr,null,fnt({size:10.5}),mid,bAll);
+                sh.getCell(rr,1).alignment=rtl;sh.getCell(rr,7).alignment=rtl;
+                sh.getCell(rr,2).numFmt=fmtPlain(qty);sh.getCell(rr,4).numFmt=fmtFor(price,c);sh.getCell(rr,6).numFmt=fmtFor(qty*price,c);
+                sh.getRow(rr).height=22;
+            });
+            const last=r,total=arr.reduce((s,x)=>s+num(x.qty)*num(x.price),0);
+            const sr=next();mergeRow(sr,1,5);
+            sh.getCell(sr,1).value='المجموع';
+            sh.getCell(sr,6).value=arr.length?{formula:`SUM(F${first}:F${last})`,result:total}:0;
+            styleRow(sr,'FFF1F5F9',fnt({bold:true}),mid,bAll);sh.getCell(sr,1).alignment=rtl;sh.getCell(sr,6).numFmt=fmtFor(total,c);sh.getRow(sr).height=24;
+            itemSub[c]={row:sr,total};
+        });
+        next();sh.getRow(r).height=10;
+
+        // ===== جدول الدفعات =====
+        row=next();mergeRow(row,1,COLS);sh.getCell(row,1).value='الدفعات';
+        styleRow(row,null,fnt({size:14,bold:true}),{horizontal:'right',vertical:'center',readingOrder:'rtl'});sh.getRow(row).height=24;
+        row=next();
+        sh.getCell(row,1).value='التاريخ';sh.getCell(row,2).value='المبلغ';sh.getCell(row,3).value='ملاحظات';mergeRow(row,3,COLS);
+        styleRow(row,'FFE2E8F0',fnt({size:11,bold:true}),{horizontal:'center',vertical:'center',wrapText:true,readingOrder:'rtl'},bAll);sh.getRow(row).height=26;
+        const paySub={};
+        cur.forEach((c,idx)=>{
+            if(idx>0)breakRow(COLS);
+            const arr=paysOf(c);const first=r+1;
+            if(!arr.length){const rr=next();mergeRow(rr,1,COLS);sh.getCell(rr,1).value='لا توجد دفعات';styleRow(rr,null,fnt({color:{argb:'FF64748B'}}),mid,bAll);sh.getRow(rr).height=22;}
+            arr.forEach(x=>{
+                const rr=next(),amt=num(x.amount);
+                sh.getCell(rr,1).value=x.date||'';sh.getCell(rr,2).value=amt;sh.getCell(rr,3).value=x.notes||'—';mergeRow(rr,3,COLS);
+                styleRow(rr,null,fnt({size:10.5}),mid,bAll);
+                sh.getCell(rr,3).alignment=rtl;sh.getCell(rr,2).numFmt=fmtFor(amt,c);sh.getRow(rr).height=22;
+            });
+            const last=r,total=arr.reduce((s,x)=>s+num(x.amount),0);
+            const sr=next();
+            sh.getCell(sr,1).value='المجموع';
+            sh.getCell(sr,2).value=arr.length?{formula:`SUM(B${first}:B${last})`,result:total}:0;
+            mergeRow(sr,3,COLS);
+            styleRow(sr,'FFF1F5F9',fnt({bold:true}),mid,bAll);sh.getCell(sr,1).alignment=rtl;sh.getCell(sr,2).numFmt=fmtFor(total,c);sh.getRow(sr).height=24;
+            paySub[c]={row:sr,total};
+        });
+        next();sh.getRow(r).height=10;
+
+        // ===== المتبقي (صيغ تربط المجموعين) =====
+        const boxBorder=(c,i,n)=>({top:i===0?soft:undefined,bottom:soft,left:c===1?soft:undefined,right:c===COLS?soft:undefined});
+        row=next();mergeRow(row,1,COLS);sh.getCell(row,1).value='المتبقي:';
+        styleRow(row,'FFF8FAFC',fnt({size:12.5,bold:true}),rtl,{top:soft,left:soft,right:soft});sh.getRow(row).height=26;
+        const boxes=[];const remRow={};
+        const remBoxStart=row;
+        cur.forEach(c=>{
+            const rr=next(),rem=c==='USD'?remU:remS;
+            sh.getCell(rr,1).value=c==='USD'?'بالدولار':'بالليرة السورية';
+            sh.getCell(rr,2).value={formula:`F${itemSub[c].row}-B${paySub[c].row}`,result:rem};
+            mergeRow(rr,2,3);
+            styleRow(rr,'FFF8FAFC',fnt({size:12}),rtl,{left:soft,right:soft,bottom:soft});
+            sh.getCell(rr,2).font=fnt({size:13,bold:true,color:{argb:'FF1E3A8A'}});sh.getCell(rr,2).alignment=mid;sh.getCell(rr,2).numFmt=fmtFor(rem,c);
+            sh.getRow(rr).height=26;remRow[c]=rr;
+        });
+        boxes.push([remBoxStart,r]);
+
+        // ===== في حال التسديد (بسعر الصرف المُدخَل — قابل للتعديل) =====
+        if(both&&rate){
+            next();sh.getRow(r).height=10;
+            row=next();const setBoxStart=row;mergeRow(row,1,COLS);sh.getCell(row,1).value='في حال التسديد:';
+            styleRow(row,'FFF8FAFC',fnt({size:12.5,bold:true}),rtl,{top:soft,left:soft,right:soft});sh.getRow(row).height=26;
+            const rateRowNo=r+3; // سطر سعر الصرف يأتي بعد سطري النتيجة
+            const sRow=next(),uRow=next();
+            const settleS=remS+remU*rate,settleU=remU+remS/rate;
+            sh.getCell(sRow,1).value='بالليرة السورية';
+            sh.getCell(sRow,2).value={formula:`B${remRow.SYP}+B${remRow.USD}*B${rateRowNo}`,result:settleS};
+            sh.getCell(uRow,1).value='بالدولار';
+            sh.getCell(uRow,2).value={formula:`B${remRow.USD}+B${remRow.SYP}/B${rateRowNo}`,result:settleU};
+            [[sRow,'SYP',settleS],[uRow,'USD',settleU]].forEach(([rr,c,v])=>{
+                mergeRow(rr,2,3);styleRow(rr,'FFF8FAFC',fnt({size:12}),rtl,{left:soft,right:soft,bottom:soft});
+                sh.getCell(rr,2).font=fnt({size:13,bold:true,color:{argb:'FF0F766E'}});sh.getCell(rr,2).alignment=mid;sh.getCell(rr,2).numFmt=fmtFor(v,c);sh.getRow(rr).height=26;
+            });
+            const rr=next();
+            sh.getCell(rr,1).value='سعر الصرف (ل.س لكل دولار)';
+            sh.getCell(rr,2).value=rate;mergeRow(rr,2,3);
+            sh.getCell(rr,4).value=mode?`— ${mode}`:'';mergeRow(rr,4,COLS);
+            styleRow(rr,'FFF8FAFC',fnt({size:10.5,color:{argb:'FF64748B'}}),rtl,{left:soft,right:soft,bottom:soft});
+            sh.getCell(rr,2).font=fnt({size:11.5,bold:true,color:{argb:'FF0F172A'}});sh.getCell(rr,2).alignment=mid;sh.getCell(rr,2).numFmt=fmtPlain(rate);
+            sh.getCell(rr,2).fill=solid('FFFEF9C3'); // خلية الإدخال: عدّلها وستتحدث النتائج
+            sh.getRow(rr).height=24;
+            boxes.push([setBoxStart,rr]);
+        }
+        // إطار خارجي فقط لكل مربع (بدون خطوط داخلية بين الخلايا الفارغة)
+        boxes.forEach(([a,b])=>{for(let rr=a;rr<=b;rr++)for(let c=1;c<=COLS;c++){sh.getCell(rr,c).border={top:rr===a?soft:undefined,bottom:rr===b?soft:undefined,left:c===1?soft:undefined,right:c===COLS?soft:undefined};}});
+
+        sh.pageSetup={orientation:'portrait',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0,horizontalCentered:true,printArea:`A1:G${r}`,margins:{left:0.45,right:0.45,top:0.5,bottom:0.6,header:0.3,footer:0.3}};
+        sh.headerFooter.oddFooter='&C&"Arial,Regular"&9&P / &N';
+
+        const safe=v=>String(v||'').replace(/[\\/:*?"<>|]/g,'_').slice(0,50);
+        const fileName=`كيال_${safe(teacher)}_${safe(plExternalMode?'خارجي':ws.name)}.xlsx`;
+        const buffer=await wb.xlsx.writeBuffer();
+        const blob=new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+        const url=URL.createObjectURL(blob),a=document.createElement('a');
+        a.href=url;a.download=fileName;document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),20000);
+        showToast('تم تصدير كشف الكيّال بنجاح','📊');
+    }catch(err){
+        console.warn('Ledger Excel (ExcelJS) failed, using legacy:',err);
+        showToast('تعذّر إنشاء الملف المنسق، سيتم استخدام النسخة البسيطة','⚠️');
+        exportProfessionLedgerExcelLegacy();
+    }
+}
+
+// النسخة القديمة تبقى احتياطاً فقط إذا تعذّر تحميل مكتبة ExcelJS
+function exportProfessionLedgerExcelLegacy(){
     const ws=plCurrent(),teacher=document.getElementById('plTeacher')?.value,l=plLedger(ws,teacher);
     if(!ws||!teacher)return;
     if(typeof XLSX==='undefined'){showToast('مكتبة Excel غير جاهزة','⚠️');return;}
