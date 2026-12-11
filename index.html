@@ -809,6 +809,9 @@ button:focus-visible, a:focus-visible {
                                 <span id="stickyWorkshopDesc" class="hidden text-[11px] sm:text-xs font-semibold text-slate-300 truncate max-w-full sm:max-w-[40ch]"></span>
                             </div>
                         </div>
+                        <button id="btnWsFiles" onclick="openWsFilesModal()" title="ملفات الورشة" class="hidden h-9 px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-xs font-extrabold transition inline-flex items-center gap-1.5 shrink-0">
+                            <span>📁</span><span class="hidden sm:inline">ملفات الورشة</span>
+                        </button>
                         <button id="btnEditWsInfo" onclick="openEditWorkshopModal()" title="تعديل اسم ووصف الورشة" class="h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-300 text-xs font-extrabold transition inline-flex items-center gap-1.5 shrink-0">
                             <svg class="ic"><use href="#ic-pencil"/></svg><span class="hidden sm:inline">تعديل</span>
                         </button>
@@ -1860,6 +1863,44 @@ button:focus-visible, a:focus-visible {
                                 </div>
                                 <div id="subUserWorkshopsCheckboxes" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-36 overflow-y-auto p-3 rounded-xl bg-white border border-slate-200 text-xs font-bold"></div>
                             </div>
+
+                            <div class="p-3 rounded-xl border-2 border-sky-200 bg-sky-50/70 space-y-3">
+                                <label class="block text-xs font-black text-sky-950">📁 صلاحيات ملفات الورشة:</label>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 bg-white p-3 rounded-xl border border-sky-100 text-xs font-extrabold">
+                                    <label class="flex items-center gap-2 cursor-pointer bg-sky-50 p-1.5 rounded-lg border border-sky-200">
+                                        <input type="checkbox" id="permFilesView" checked class="w-4 h-4 accent-sky-600">
+                                        <span class="text-sky-950">رؤية ملفات الورشة (إلغاؤها يخفي الملفات عنه بالكامل)</span>
+                                    </label>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="permFilesDownload" checked class="w-4 h-4 accent-blue-600">
+                                        <span>تنزيل الملفات</span>
+                                    </label>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="permFilesUpload" class="w-4 h-4 accent-emerald-600">
+                                        <span>إضافة واستبدال الملفات</span>
+                                    </label>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="permFilesDelete" class="w-4 h-4 accent-rose-600">
+                                        <span>حذف الملفات</span>
+                                    </label>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="permFilesManageCats" class="w-4 h-4 accent-purple-600">
+                                        <span>إضافة وتعديل وحذف تصنيفات الملفات</span>
+                                    </label>
+                                </div>
+                                <div>
+                                    <div class="flex items-center justify-between mb-1.5">
+                                        <label class="text-xs font-black text-sky-950">الورشات التي يرى ملفاتها:</label>
+                                        <div class="flex gap-2 text-[11px] font-extrabold">
+                                            <button type="button" onclick="toggleAllSubUserFilesWs(true)" class="text-sky-700 hover:underline">تحديد الكل</button>
+                                            <span>|</span>
+                                            <button type="button" onclick="toggleAllSubUserFilesWs(false)" class="text-slate-500 hover:underline">إلغاء الكل</button>
+                                        </div>
+                                    </div>
+                                    <div id="subUserFilesWsCheckboxes" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-36 overflow-y-auto p-3 rounded-xl bg-white border border-sky-100 text-xs font-bold"></div>
+                                    <p class="mt-1.5 text-[10px] font-bold text-slate-500">لا يرى ملفات ورشة إلا إذا كانت أيضاً ضمن الورشات المسموح له بالوصول إليها.</p>
+                                </div>
+                            </div>
                         </div>
 
                         <button type="submit" class="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm shadow transition">
@@ -2611,7 +2652,12 @@ button:focus-visible, a:focus-visible {
                 useOwnPrintInfo: true,
                 editOwnProfile: true,
                 manageCats: true,
-                manageProfessionCats: true
+                manageProfessionCats: true,
+                filesView: true,
+                filesDownload: true,
+                filesUpload: true,
+                filesDelete: true,
+                filesManageCats: true
             };
         }
 
@@ -2664,6 +2710,7 @@ button:focus-visible, a:focus-visible {
                         phone: isValidCredentialStr(u.phone ?? u.mobile) ? String(u.phone ?? u.mobile).trim() : '',
                         role: isCoManager ? 'manager' : 'sub',
                         allowedWorkshops: Array.isArray(u.allowedWorkshops) ? u.allowedWorkshops : [],
+                        filesWorkshops: Array.isArray(u.filesWorkshops) ? u.filesWorkshops : null,
                         permissions: isCoManager ? getFullManagerPermissionsObj() : {
                             addEditTx: p.addEditTx !== false,
                             deleteTx: !!(p.deleteTx || p.editDeleteTx),
@@ -2675,7 +2722,12 @@ button:focus-visible, a:focus-visible {
                             useOwnPrintInfo: !!p.useOwnPrintInfo,
                             editOwnProfile: !!p.editOwnProfile,
                             manageCats: p.manageCats !== false,
-                            manageProfessionCats: !!p.manageProfessionCats
+                            manageProfessionCats: !!p.manageProfessionCats,
+                            filesView: p.filesView !== false,
+                            filesDownload: p.filesDownload !== false,
+                            filesUpload: !!p.filesUpload,
+                            filesDelete: !!p.filesDelete,
+                            filesManageCats: !!p.filesManageCats
                         }
                     };
                 });
@@ -2847,7 +2899,7 @@ button:focus-visible, a:focus-visible {
         }
 
         function updateCloudCapacityMeter() {
-            const jsonBytes = new TextEncoder().encode(JSON.stringify(appState)).length;
+            const jsonBytes = new TextEncoder().encode(JSON.stringify(appState)).length + (Number(window.__wsFilesBytes) || 0);
             const usedMB = (jsonBytes / (1024 * 1024)).toFixed(2);
             const usedPct = Math.min(100, (jsonBytes / CLOUD_MAX_BYTES) * 100);
             const remainingPct = Math.max(0, 100 - usedPct).toFixed(2);
@@ -2981,6 +3033,7 @@ button:focus-visible, a:focus-visible {
                 if (expiredTrashIds.length > 0 && hasFetchedInitialCloud) {
                     for (const expId of expiredTrashIds) {
                         fetch(`${FIRESTORE_BASE_URL}/trash_ws_doc_${expId}`, { method: 'DELETE' }).catch(() => {});
+                        try { if (window.purgeWsFilesForWorkshop) window.purgeWsFilesForWorkshop(expId); } catch (e) {}
                     }
                     await saveToCloud(null, null, true);
                 }
@@ -3525,6 +3578,7 @@ button:focus-visible, a:focus-visible {
             const professionManagerBtn = document.getElementById('btnProfessionTeachersManager');
             if (professionManagerBtn) professionManagerBtn.classList.toggle('hidden', !(currentUser.role === 'admin' || currentUser.role === 'manager' || perms.manageProfessionCats));
             document.getElementById('btnEditWsInfo').classList.toggle('hidden', !perms.editWs);
+            try { if (typeof updateWsFilesButton === 'function') updateWsFilesButton(); } catch (e) {}
             document.getElementById('btnToggleWsStatus').classList.toggle('hidden', !perms.toggleWs);
             document.getElementById('exportPrintGroup').classList.toggle('hidden', !perms.printExport);
             document.getElementById('btnExportWsJson').classList.toggle('hidden', !perms.printExport);
@@ -4312,6 +4366,7 @@ button:focus-visible, a:focus-visible {
                     renderTrashModalContent();
                     updateTrashBadgeCounter();
                     await fetch(`${FIRESTORE_BASE_URL}/trash_ws_doc_${wsId}`, { method: 'DELETE' }).catch(() => {});
+                    try { if (window.purgeWsFilesForWorkshop) window.purgeWsFilesForWorkshop(wsId); } catch (e) {}
                     await saveToCloud(null, null, appState.workshops.length === 0);
                     showToast('تم حذف الورشة نهائياً من السحابة', '🗑️');
                 }
@@ -4334,6 +4389,7 @@ button:focus-visible, a:focus-visible {
 
                     for (const id of idsToDelete) {
                         await fetch(`${FIRESTORE_BASE_URL}/trash_ws_doc_${id}`, { method: 'DELETE' }).catch(() => {});
+                        try { if (window.purgeWsFilesForWorkshop) window.purgeWsFilesForWorkshop(id); } catch (e) {}
                     }
                     await saveToCloud(null, null, appState.workshops.length === 0);
                     showToast('تم تفريغ سلة المهملات وحذف الورشات نهائياً', '🔥');
@@ -4416,6 +4472,7 @@ button:focus-visible, a:focus-visible {
         }
 
         function renderActiveWorkshopWorkspace() {
+            try { if (typeof updateWsFilesButton === 'function') updateWsFilesButton(); } catch (e) {}
             const ws = getActiveWorkshop();
             const section = document.getElementById('activeWorkshopSection');
             const stickyName = document.getElementById('stickyWorkshopName');
@@ -7468,6 +7525,7 @@ button:focus-visible, a:focus-visible {
             document.getElementById('permManageCats').checked = true;
             document.getElementById('permManageProfessionCats').checked = false;
             renderSubUserWorkshopsCheckboxes(appState.workshops.map(w => w.id));
+            try { resetSubUserFilesPermsUI(null); } catch (e) { console.warn(e); }
         }
 
         function editSubUser(idx) {
@@ -7503,6 +7561,7 @@ button:focus-visible, a:focus-visible {
             document.getElementById('permManageCats').checked = !!sub.permissions.manageCats;
             document.getElementById('permManageProfessionCats').checked = !!sub.permissions.manageProfessionCats;
             renderSubUserWorkshopsCheckboxes(sub.allowedWorkshops || []);
+            try { resetSubUserFilesPermsUI(sub); } catch (e) { console.warn(e); }
         }
 
         async function saveSubUser(e) {
@@ -7549,7 +7608,12 @@ button:focus-visible, a:focus-visible {
                     useOwnPrintInfo: document.getElementById('permUseOwnPrintInfo').checked,
                     editOwnProfile: document.getElementById('permEditOwnProfile').checked,
                     manageCats: document.getElementById('permManageCats').checked,
-                    manageProfessionCats: document.getElementById('permManageProfessionCats').checked
+                    manageProfessionCats: document.getElementById('permManageProfessionCats').checked,
+                    filesView: document.getElementById('permFilesView').checked,
+                    filesDownload: document.getElementById('permFilesDownload').checked,
+                    filesUpload: document.getElementById('permFilesUpload').checked,
+                    filesDelete: document.getElementById('permFilesDelete').checked,
+                    filesManageCats: document.getElementById('permFilesManageCats').checked
                 };
 
             const subObj = {
@@ -7559,6 +7623,7 @@ button:focus-visible, a:focus-visible {
                 phone,
                 role: requestedRole,
                 allowedWorkshops,
+                filesWorkshops: requestedRole === 'manager' ? null : readSubUserFilesWsSelection(),
                 permissions
             };
 
@@ -7606,7 +7671,8 @@ button:focus-visible, a:focus-visible {
                         p.useOwnPrintInfo ? 'الطباعة باسمه وجواله' : 'الطباعة باسم المدير',
                         p.editOwnProfile ? 'تعديل بياناته الشخصية' : null,
                         p.manageCats ? 'تصنيفات الورشة' : null,
-                        p.manageProfessionCats ? 'تصنيفات معلمي المهن' : null
+                        p.manageProfessionCats ? 'تصنيفات معلمي المهن' : null,
+                        p.filesView === false ? '📁 الملفات مخفية' : ('📁 الملفات: ' + ([p.filesDownload !== false ? 'تنزيل' : null, p.filesUpload ? 'رفع واستبدال' : null, p.filesDelete ? 'حذف' : null, p.filesManageCats ? 'تصنيفات' : null].filter(Boolean).join(' / ') || 'عرض فقط'))
                     ].filter(Boolean);
 
                 const canManageThisRow = !isCoMgr || isRootAdmin;
@@ -7653,7 +7719,7 @@ button:focus-visible, a:focus-visible {
             a.download = `ورشة_${ws.name.replace(/\s+/g, '_')}_${todayISO()}.json`;
             a.click();
             URL.revokeObjectURL(url);
-            showToast('تم تصدير ملف الورشة بنجاح', '📤');
+            showToast('تم تصدير حسابات الورشة — ملفاتها تُنزَّل من «ملفات الورشة ← تنزيل الكل ZIP»', '📤');
         }
 
         function triggerWorkshopImport() {
@@ -7792,6 +7858,7 @@ button:focus-visible, a:focus-visible {
                 for (const id of oldWsIds) {
                     await fetch(`${FIRESTORE_BASE_URL}/ws_doc_${id}`, { method: 'DELETE' }).catch(() => {});
                     await fetch(`${FIRESTORE_BASE_URL}/trash_ws_doc_${id}`, { method: 'DELETE' }).catch(() => {});
+                    try { if (window.purgeWsFilesForWorkshop) window.purgeWsFilesForWorkshop(id); } catch (e) {}
                 }
                 await saveToCloud(null, null, true);
                 closeModal('backupModal');
@@ -8020,7 +8087,12 @@ button[data-busy="1"]{opacity:.85;cursor:wait}
 .ui-fold-btn .ic{margin:0;transition:transform .2s}
 .is-folded .ui-fold-btn .ic{transform:rotate(180deg)}
 .fund-mini{display:none}
-#globalFundSection.is-folded .fund-mini{display:flex}
+#globalFundSection.is-folded .fund-mini{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
+#globalFundSection.is-folded .fund-mini span{font-size:clamp(16px,0.9rem + 0.9vw,28px)!important;line-height:1.15;padding:7px 16px!important;border-radius:14px!important;border:1px solid rgba(255,255,255,.10);font-weight:900;letter-spacing:-.01em;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+#globalFundSection.is-folded > div:first-child{padding-top:14px;padding-bottom:14px}
+@media (max-width:480px){#globalFundSection.is-folded .fund-mini{gap:6px}#globalFundSection.is-folded .fund-mini span{font-size:16px!important;padding:6px 11px!important}}
+/* ترويسة الورشة: منع تداخل الشارات مع الأزرار */
+#stickyWorkshopBar .min-w-0 > div > span{flex-shrink:1;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #globalFundSection.is-folded #globalFundBody{display:none}
 #globalFundSection.is-folded > div:first-child{border-bottom:0}
 #workshopsSection.is-folded #addWorkshopForm,
@@ -9742,5 +9814,628 @@ function exportProfessionLedgerExcelLegacy(){
     };
 })();
 </script>
+<!-- ==================== ملفات الورشة (WORKSHOP FILES) ==================== -->
+<div id="wsFilesModal" class="hidden fixed inset-0 z-[60] modal-backdrop flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border-2 border-sky-200 overflow-hidden text-slate-800 flex flex-col" style="max-height:92vh">
+        <div class="bg-gradient-to-l from-slate-900 via-slate-800 to-sky-950 px-5 py-3.5 text-white flex items-center justify-between gap-3 shrink-0">
+            <div class="min-w-0">
+                <h3 class="text-base font-black flex items-center gap-2"><span>📁</span><span>ملفات الورشة</span></h3>
+                <p id="wsfSubtitle" class="text-[11px] font-extrabold text-amber-300 truncate"></p>
+                <p id="wsfUsage" class="text-[10px] font-bold text-slate-300 truncate"></p>
+            </div>
+            <button type="button" id="wsfZipBtn" onclick="wsfDownloadAllZip()" title="تنزيل كل ملفات الورشة ZIP" class="hidden h-9 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 text-[11px] font-extrabold shrink-0 inline-flex items-center gap-1">⬇ <span>الكل ZIP</span></button>
+            <button type="button" onclick="closeWsFilesModal()" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center font-black shrink-0">✕</button>
+        </div>
+
+        <div id="wsfLockedNote" class="hidden px-4 py-2 bg-slate-800 text-amber-300 text-[11px] font-black shrink-0">⏸ الورشة متوقفة — يمكن عرض الملفات وتنزيلها فقط.</div>
+
+        <div id="wsfAddCatRow" class="hidden px-4 pt-4 shrink-0">
+            <div class="flex items-center gap-2">
+                <input type="text" id="wsfNewCatInput" maxlength="60" placeholder="إضافة تصنيف (مثال: تصميمات، مخططات صحية...)"
+                    onkeydown="if(event.key==='Enter'){event.preventDefault();wsfAddCategory();}"
+                    class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-sky-500 outline-none text-sm font-bold">
+                <button type="button" onclick="wsfAddCategory()" class="h-11 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm shadow transition shrink-0">＋ إضافة</button>
+            </div>
+        </div>
+
+        <div id="wsfStatus" class="hidden mx-4 mt-3 p-2.5 rounded-xl bg-sky-50 border border-sky-200 shrink-0">
+            <div id="wsfStatusText" class="text-[11px] font-black text-sky-900"></div>
+            <div class="mt-1.5 h-2 rounded-full bg-sky-100 overflow-hidden"><div id="wsfStatusBar" class="h-full bg-sky-500 transition-all" style="width:0%"></div></div>
+        </div>
+
+        <div id="wsfCatsList" class="p-4 space-y-3 overflow-y-auto flex-1"></div>
+        <input type="file" id="wsfFileInput" class="hidden">
+    </div>
+</div>
+
+<script>
+(function () {
+    const FILES_COLLECTION = 'workshops_files_store';
+    const CHUNK_RAW = 512 * 1024;      // كل قطعة ~700KB داخل مستند Firestore (الحد 1MB)
+    const MAX_FILE_MB = 25;
+    const SAFE_TOTAL_BYTES = 900 * 1024 * 1024; // نترك ~100MB محجوزة دائماً لبيانات الحسابات
+
+    // ---------- حساب المساحة المستخدمة للملفات ----------
+    const storedBytes = (size) => Math.ceil((Number(size) || 0) / 3) * 4 + 600; // base64 + هامش المستند
+    window.__wsFilesBytes = window.__wsFilesBytes || 0;
+    async function refreshFilesUsage() {
+        try {
+            const r = await fetch(`${FIRESTORE_ROOT_URL}:runQuery`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ structuredQuery: {
+                    from: [{ collectionId: FILES_COLLECTION }],
+                    select: { fields: [{ fieldPath: 'payload' }] },
+                    orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'ASCENDING' }]
+                } })
+            });
+            if (!r.ok) return;
+            const rows = await r.json();
+            let total = 0;
+            for (const row of (rows || [])) {
+                const pl = row && row.document && row.document.fields && row.document.fields.payload;
+                if (!pl) continue;
+                try { (JSON.parse(pl.stringValue || '{}').cats || []).forEach(c => (c.files || []).forEach(f => { total += storedBytes(f.size); })); } catch (e) {}
+            }
+            window.__wsFilesBytes = total;
+            if (typeof updateCloudCapacityMeter === 'function') updateCloudCapacityMeter();
+        } catch (e) {}
+    }
+    window.refreshWsFilesUsage = refreshFilesUsage;
+    (function waitAndMeasure(tries) {
+        let ready = false;
+        try { ready = !!currentUser && !!hasFetchedInitialCloud; } catch (e) {}
+        if (ready) { refreshFilesUsage(); return; }
+        if (tries < 200) setTimeout(() => waitAndMeasure(tries + 1), 3000);
+    })(0);
+    function appDataBytes() { try { return new TextEncoder().encode(JSON.stringify(appState)).length; } catch (e) { return 0; } }
+    function hasRoomFor(newSize, oldSize) {
+        const after = appDataBytes() + (Number(window.__wsFilesBytes) || 0) + storedBytes(newSize) - (oldSize ? storedBytes(oldSize) : 0);
+        if (after > SAFE_TOTAL_BYTES) {
+            toast('مساحة السحابة المجانية شارفت على الامتلاء — احذف ملفات قديمة قبل رفع ملفات جديدة (بيانات الحسابات محمية ولن تتأثر)', '⛔');
+            return false;
+        }
+        return true;
+    }
+
+    let st = { wsId: null, index: null, busy: false, editingCat: null, pick: null };
+
+    const esc = (v) => (typeof escapeHtml === 'function' ? escapeHtml(v) : String(v ?? ''));
+    const toast = (m, i) => { try { showToast(m, i); } catch (e) { alert(m); } };
+    const newId = (p) => (typeof generateId === 'function' ? generateId(p) : p + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
+    const baseUrl = () => `${FIRESTORE_ROOT_URL}/${FILES_COLLECTION}`;
+
+    // ---------- الصلاحيات ----------
+    function isManager() { return !!currentUser && (currentUser.role === 'admin' || currentUser.role === 'manager'); }
+    function subRecord() {
+        if (!currentUser) return null;
+        return (appState.subUsers || []).find(u => u.username === currentUser.username) || null;
+    }
+    window.getWsFilesPerms = function (wsId) {
+        const none = { view: false, download: false, upload: false, del: false, cats: false };
+        if (!currentUser) return none;
+        if (isManager()) return { view: true, download: true, upload: true, del: true, cats: true };
+        const p = currentUser.permissions || {};
+        if (p.filesView === false) return none;
+        const sub = subRecord();
+        const list = sub && Array.isArray(sub.filesWorkshops) ? sub.filesWorkshops : null;
+        if (list && wsId && !list.includes(wsId)) return none;
+        return { view: true, download: p.filesDownload !== false, upload: !!p.filesUpload, del: !!p.filesDelete, cats: !!p.filesManageCats };
+    };
+    window.updateWsFilesButton = function () {
+        const btn = document.getElementById('btnWsFiles');
+        if (!btn) return;
+        let ws = null;
+        try { ws = getActiveWorkshop(); } catch (e) {}
+        btn.classList.toggle('hidden', !ws || !getWsFilesPerms(ws.id).view);
+    };
+
+    // ---------- واجهة صلاحيات المستخدم الفرعي ----------
+    window.renderSubUserFilesWsCheckboxes = function (selected) {
+        const box = document.getElementById('subUserFilesWsCheckboxes');
+        if (!box) return;
+        const all = !Array.isArray(selected);
+        if (!appState.workshops.length) { box.innerHTML = '<div class="col-span-full text-slate-400">لا توجد ورشات مضافة بعد</div>'; return; }
+        box.innerHTML = appState.workshops.map(w => `
+            <label class="flex items-center gap-2 p-1.5 rounded-lg hover:bg-sky-50 cursor-pointer border border-slate-100">
+                <input type="checkbox" class="sub-files-ws-checkbox w-4 h-4 accent-sky-600" value="${esc(w.id)}" ${(all || selected.includes(w.id)) ? 'checked' : ''}>
+                <span class="truncate">📁 ${esc(w.name)}</span>
+            </label>`).join('');
+    };
+    window.toggleAllSubUserFilesWs = function (checked) {
+        document.querySelectorAll('.sub-files-ws-checkbox').forEach(cb => cb.checked = checked);
+    };
+    window.readSubUserFilesWsSelection = function () {
+        const boxes = Array.from(document.querySelectorAll('.sub-files-ws-checkbox'));
+        if (!boxes.length) return null;
+        const checked = boxes.filter(cb => cb.checked).map(cb => cb.value);
+        return checked.length === boxes.length ? null : checked; // null = كل الورشات (ويشمل الورشات الجديدة)
+    };
+    window.resetSubUserFilesPermsUI = function (sub) {
+        const p = (sub && sub.permissions) || {};
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.checked = v; };
+        set('permFilesView', sub ? p.filesView !== false : true);
+        set('permFilesDownload', sub ? p.filesDownload !== false : true);
+        set('permFilesUpload', !!p.filesUpload);
+        set('permFilesDelete', !!p.filesDelete);
+        set('permFilesManageCats', !!p.filesManageCats);
+        renderSubUserFilesWsCheckboxes(sub && Array.isArray(sub.filesWorkshops) ? sub.filesWorkshops : null);
+    };
+
+    // ---------- Firestore ----------
+    function httpErr(r) { const e = new Error('HTTP ' + r.status); e.status = r.status; return e; }
+    async function fsGet(docId) {
+        const r = await fetch(`${baseUrl()}/${docId}`, { cache: 'no-store' });
+        if (r.status === 404) return null;
+        if (!r.ok) throw httpErr(r);
+        return r.json();
+    }
+    async function fsPatch(docId, fields) {
+        const r = await fetch(`${baseUrl()}/${docId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) });
+        if (!r.ok) throw httpErr(r);
+        return r.json();
+    }
+    async function fsDelete(docId) { try { await fetch(`${baseUrl()}/${docId}`, { method: 'DELETE' }); } catch (e) {} }
+
+    async function loadIndex(wsId) {
+        const d = await fsGet('idx_' + wsId);
+        if (!d || !d.fields || !d.fields.payload) return { cats: [] };
+        try {
+            const o = JSON.parse(d.fields.payload.stringValue || '{}');
+            const cats = Array.isArray(o.cats) ? o.cats : [];
+            cats.forEach(c => { if (!Array.isArray(c.files)) c.files = []; });
+            return { cats };
+        } catch (e) { return { cats: [] }; }
+    }
+    async function saveIndex(wsId, idx) {
+        await fsPatch('idx_' + wsId, {
+            payload: { stringValue: JSON.stringify({ cats: idx.cats }) },
+            wsId: { stringValue: wsId },
+            updatedAt: { integerValue: String(Date.now()) }
+        });
+    }
+    // يقرأ النسخة الأحدث من السحابة قبل أي تعديل حتى لا تضيع تعديلات مستخدم آخر
+    async function mutateIndex(wsId, fn) {
+        const fresh = await loadIndex(wsId);
+        const result = fn(fresh);
+        if (result === false) return false;
+        await saveIndex(wsId, fresh);
+        if (st.wsId === wsId) { st.index = fresh; render(); }
+        return true;
+    }
+
+    function readSliceB64(blob) {
+        return new Promise((res, rej) => {
+            const fr = new FileReader();
+            fr.onload = () => { const s = String(fr.result || ''); res(s.slice(s.indexOf(',') + 1)); };
+            fr.onerror = () => rej(fr.error);
+            fr.readAsDataURL(blob);
+        });
+    }
+    async function uploadBlob(wsId, file, label) {
+        const key = newId('fb');
+        const total = Math.max(1, Math.ceil(file.size / CHUNK_RAW));
+        try {
+            for (let i = 0; i < total; i++) {
+                const b64 = await readSliceB64(file.slice(i * CHUNK_RAW, (i + 1) * CHUNK_RAW));
+                await fsPatch(`blob_${key}_${i}`, {
+                    data: { stringValue: b64 },
+                    i: { integerValue: String(i) },
+                    n: { integerValue: String(total) },
+                    wsId: { stringValue: wsId }
+                });
+                setStatus(`${label} (${Math.round(((i + 1) / total) * 100)}%)`, (i + 1) / total);
+            }
+        } catch (e) {
+            deleteBlob(key, total);
+            throw e;
+        }
+        return { blobKey: key, chunks: total };
+    }
+    async function deleteBlob(key, chunks) {
+        for (let i = 0; i < (chunks || 0); i++) await fsDelete(`blob_${key}_${i}`);
+    }
+    function b64ToBytes(b64) {
+        const bin = atob(b64 || '');
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+    }
+
+    // ---------- أدوات العرض ----------
+    function fmtSize(b) {
+        b = Number(b) || 0;
+        if (b < 1024) return b + ' B';
+        if (b < 1024 * 1024) return (b / 1024).toFixed(0) + ' KB';
+        return (b / 1024 / 1024).toFixed(1) + ' MB';
+    }
+    function fmtDate(t) {
+        const d = new Date(Number(t) || Date.now());
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+    function fileIcon(name) {
+        const ext = String(name || '').split('.').pop().toLowerCase();
+        if (ext === 'pdf') return '📕';
+        if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp'].includes(ext)) return '🖼️';
+        if (['dwg', 'dxf', 'skp', 'rvt', 'ifc', '3ds', 'max'].includes(ext)) return '📐';
+        if (['xls', 'xlsx', 'csv'].includes(ext)) return '📊';
+        if (['doc', 'docx', 'txt', 'rtf'].includes(ext)) return '📄';
+        if (['zip', 'rar', '7z'].includes(ext)) return '🗜️';
+        if (['mp4', 'mov', 'avi', 'mkv'].includes(ext)) return '🎬';
+        return '📎';
+    }
+    function whoAmI() {
+        if (!currentUser) return '';
+        if (currentUser.role === 'admin') return (appState.admin && appState.admin.fullName) || currentUser.username;
+        return currentUser.fullName || currentUser.username;
+    }
+    function setStatus(text, frac) {
+        const box = document.getElementById('wsfStatus');
+        if (!text) { box.classList.add('hidden'); return; }
+        box.classList.remove('hidden');
+        document.getElementById('wsfStatusText').textContent = text;
+        document.getElementById('wsfStatusBar').style.width = Math.round((frac || 0) * 100) + '%';
+    }
+    function handleErr(e) {
+        console.error('ws-files', e);
+        if (e && (e.status === 403 || e.status === 401)) toast('السحابة رفضت الوصول لملفات الورشة — تأكد من قواعد Firestore', '🔒');
+        else if (e && e.status === 400) toast('رفضت السحابة الملف (ربما حجمه كبير)', '⚠️');
+        else toast('تعذر الاتصال بالسحابة — تحقق من الإنترنت وأعد المحاولة', '⚠️');
+    }
+    function currentWs() { return (appState.workshops || []).find(w => w.id === st.wsId) || null; }
+    function caps() {
+        const p = getWsFilesPerms(st.wsId);
+        const ws = currentWs();
+        const locked = !!ws && ws.active === false;
+        return { p, locked, up: p.upload && !locked, del: p.del && !locked, cats: p.cats && !locked, dl: p.download };
+    }
+    function guardBusy() {
+        if (st.busy) { toast('انتظر حتى تنتهي العملية الحالية', '⏳'); return true; }
+        return false;
+    }
+    async function runBusy(label, fn) {
+        st.busy = true; setStatus(label, 0.05); render();
+        try { await fn(); }
+        catch (e) { handleErr(e); }
+        finally { st.busy = false; setStatus(''); render(); refreshFilesUsage(); }
+    }
+
+    function render() {
+        const ws = currentWs();
+        const c = caps();
+        document.getElementById('wsfSubtitle').textContent = ws ? ws.name : '';
+        const usageEl = document.getElementById('wsfUsage');
+        if (usageEl) {
+            let wsBytes = 0, count = 0;
+            ((st.index && st.index.cats) || []).forEach(c => c.files.forEach(f => { wsBytes += Number(f.size) || 0; count++; }));
+            const allMB = (((Number(window.__wsFilesBytes) || 0) + appDataBytes()) / 1048576).toFixed(1);
+            usageEl.textContent = st.index ? `${count} ملف • ${fmtSize(wsBytes)} لهذه الورشة • المستخدم من السحابة كلها: ${allMB} / 1024 MB` : '';
+        }
+        document.getElementById('wsfLockedNote').classList.toggle('hidden', !c.locked);
+        { const zb = document.getElementById('wsfZipBtn'); if (zb) zb.classList.toggle('hidden', !(c.dl && st.index && st.index.cats.some(x => x.files.length))); }
+        document.getElementById('wsfAddCatRow').classList.toggle('hidden', !c.cats);
+        const box = document.getElementById('wsfCatsList');
+        if (!st.index) {
+            box.innerHTML = '<div class="p-6 text-center text-xs font-black text-slate-400">⏳ جاري تحميل الملفات من السحابة...</div>';
+            return;
+        }
+        const cats = st.index.cats;
+        if (!cats.length) {
+            box.innerHTML = `<div class="p-6 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-300 text-xs font-bold text-slate-500">
+                ${c.cats ? 'لا توجد تصنيفات بعد — ابدأ بإضافة تصنيف من الأعلى (مثلاً: تصميمات، مخططات صحية)' : 'لا توجد ملفات لهذه الورشة حالياً'}</div>`;
+            return;
+        }
+        const dis = st.busy ? 'disabled' : '';
+        const btn = 'px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold transition disabled:opacity-40';
+        box.innerHTML = cats.map(cat => {
+            const editing = st.editingCat === cat.id;
+            const head = editing ? `
+                <div class="flex flex-wrap items-center gap-2 w-full">
+                    <input id="wsfEditCatInput" type="text" maxlength="60" value="${esc(cat.name)}" class="flex-1 min-w-[140px] px-3 py-2 rounded-lg border-2 border-sky-300 text-sm font-bold outline-none"
+                        onkeydown="if(event.key==='Enter'){event.preventDefault();wsfSaveCatName('${cat.id}');}">
+                    <button ${dis} onclick="wsfSaveCatName('${cat.id}')" class="${btn} bg-emerald-600 text-white">حفظ</button>
+                    <button ${dis} onclick="wsfDeleteCategory('${cat.id}')" class="${btn} bg-rose-100 text-rose-700 hover:bg-rose-600 hover:text-white">حذف التصنيف</button>
+                    <button onclick="wsfCancelEditCat()" class="${btn} bg-slate-100 text-slate-600">إلغاء</button>
+                </div>` : `
+                <span class="flex-1 min-w-0 font-black text-sm text-indigo-950 truncate">📂 ${esc(cat.name)} <span class="text-[11px] font-bold text-slate-400">(${cat.files.length})</span></span>
+                ${c.up ? `<button ${dis} onclick="wsfPickAdd('${cat.id}')" class="${btn} bg-sky-600 hover:bg-sky-500 text-white shrink-0">＋ إضافة ملف</button>` : ''}
+                ${c.cats ? `<button ${dis} onclick="wsfStartEditCat('${cat.id}')" class="${btn} bg-amber-100 hover:bg-amber-500 text-amber-900 shrink-0">✏️ تعديل</button>` : ''}`;
+
+            const files = cat.files.length ? cat.files.map(f => `
+                <div class="px-3 py-2.5 flex flex-wrap items-center gap-2">
+                    <span class="text-xl shrink-0">${fileIcon(f.name)}</span>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-xs font-extrabold text-slate-900 truncate" dir="auto">${esc(f.name)}</div>
+                        <div class="text-[10px] font-bold text-slate-500">${fmtSize(f.size)} • ${fmtDate(f.updatedAt || f.uploadedAt)}${f.by ? ' • ' + esc(f.by) : ''}</div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        ${c.dl ? `<button ${dis} onclick="wsfDownload('${cat.id}','${f.id}')" class="${btn} bg-indigo-100 hover:bg-indigo-600 text-indigo-800 hover:text-white">⬇ تنزيل</button>` : ''}
+                        ${c.up ? `<button ${dis} onclick="wsfPickReplace('${cat.id}','${f.id}')" class="${btn} bg-amber-100 hover:bg-amber-500 text-amber-900">⇄ استبدال</button>` : ''}
+                        ${c.del ? `<button ${dis} onclick="wsfDeleteFile('${cat.id}','${f.id}')" class="${btn} bg-rose-100 hover:bg-rose-600 text-rose-700 hover:text-white">🗑 حذف</button>` : ''}
+                    </div>
+                </div>`).join('') : '<div class="px-3 py-3 text-[11px] font-bold text-slate-400">لا توجد ملفات في هذا التصنيف</div>';
+
+            return `<div class="rounded-2xl border-2 border-slate-200 bg-slate-50/60 overflow-hidden">
+                <div class="px-3 py-2.5 bg-white border-b border-slate-200 flex items-center gap-2">${head}</div>
+                <div class="divide-y divide-slate-200">${files}</div>
+            </div>`;
+        }).join('');
+        if (editing_focus) { const el = document.getElementById('wsfEditCatInput'); if (el) { el.focus(); el.select(); } editing_focus = false; }
+    }
+    let editing_focus = false;
+
+    // ---------- فتح وإغلاق ----------
+    window.openWsFilesModal = async function () {
+        let ws = null;
+        try { ws = getActiveWorkshop(); } catch (e) {}
+        if (!ws) return;
+        if (!getWsFilesPerms(ws.id).view) { toast('لا تملك صلاحية رؤية ملفات هذه الورشة', '🔒'); return; }
+        st = { wsId: ws.id, index: null, busy: false, editingCat: null, pick: null };
+        document.getElementById('wsfNewCatInput').value = '';
+        setStatus('');
+        render();
+        openModal('wsFilesModal');
+        const wsId = ws.id;
+        try {
+            const idx = await loadIndex(wsId);
+            if (st.wsId === wsId) { st.index = idx; render(); }
+        } catch (e) {
+            handleErr(e);
+            if (st.wsId === wsId) { st.index = { cats: [] }; render(); }
+        }
+    };
+    window.closeWsFilesModal = function () {
+        if (st.busy) { toast('جاري رفع/تنزيل ملف — انتظر حتى تنتهي العملية', '⏳'); return; }
+        closeModal('wsFilesModal');
+        st.wsId = null;
+    };
+
+    // ---------- التصنيفات ----------
+    window.wsfAddCategory = async function () {
+        if (guardBusy() || !caps().cats) return;
+        const input = document.getElementById('wsfNewCatInput');
+        const name = input.value.trim();
+        if (!name) { input.focus(); return; }
+        const wsId = st.wsId;
+        await runBusy('جاري إضافة التصنيف...', async () => {
+            const ok = await mutateIndex(wsId, idx => {
+                if (idx.cats.some(c => c.name.trim() === name)) { toast('هذا التصنيف موجود مسبقاً', '⚠️'); return false; }
+                idx.cats.push({ id: newId('fc'), name, files: [], createdAt: Date.now() });
+            });
+            if (ok) { input.value = ''; toast('تمت إضافة التصنيف', '📂'); }
+        });
+    };
+    window.wsfStartEditCat = function (catId) { if (guardBusy()) return; st.editingCat = catId; editing_focus = true; render(); };
+    window.wsfCancelEditCat = function () { st.editingCat = null; render(); };
+    window.wsfSaveCatName = async function (catId) {
+        if (guardBusy() || !caps().cats) return;
+        const name = (document.getElementById('wsfEditCatInput')?.value || '').trim();
+        if (!name) return;
+        const wsId = st.wsId;
+        await runBusy('جاري حفظ التعديل...', async () => {
+            const ok = await mutateIndex(wsId, idx => {
+                if (idx.cats.some(c => c.id !== catId && c.name.trim() === name)) { toast('يوجد تصنيف بنفس الاسم', '⚠️'); return false; }
+                const c = idx.cats.find(x => x.id === catId);
+                if (!c) return false;
+                c.name = name;
+            });
+            if (ok) { st.editingCat = null; toast('تم تعديل اسم التصنيف', '✏️'); }
+        });
+    };
+    window.wsfDeleteCategory = function (catId) {
+        if (guardBusy() || !caps().cats) return;
+        const cat = st.index && st.index.cats.find(c => c.id === catId);
+        if (!cat) return;
+        if (cat.files.length && !caps().del) { toast('التصنيف فيه ملفات ولا تملك صلاحية حذف الملفات', '🔒'); return; }
+        const msg = cat.files.length
+            ? `سيتم حذف التصنيف "${cat.name}" مع ${cat.files.length} ملف بداخله نهائياً من السحابة. هل أنت متأكد؟`
+            : `حذف التصنيف "${cat.name}"؟`;
+        showCustomConfirm('🗑 حذف تصنيف', msg, async () => {
+            const wsId = st.wsId;
+            let removed = null;
+            await runBusy('جاري حذف التصنيف...', async () => {
+                const ok = await mutateIndex(wsId, idx => {
+                    const i = idx.cats.findIndex(c => c.id === catId);
+                    if (i < 0) return false;
+                    removed = idx.cats.splice(i, 1)[0];
+                });
+                if (ok) {
+                    st.editingCat = null;
+                    for (const f of (removed.files || [])) await deleteBlob(f.blobKey, f.chunks);
+                    toast('تم حذف التصنيف', '🗑');
+                }
+            });
+        });
+    };
+
+    // ---------- الملفات ----------
+    const fileInput = () => document.getElementById('wsfFileInput');
+    window.wsfPickAdd = function (catId) {
+        if (guardBusy() || !caps().up) return;
+        st.pick = { mode: 'add', catId };
+        const fi = fileInput(); fi.value = ''; fi.multiple = true; fi.click();
+    };
+    window.wsfPickReplace = function (catId, fileId) {
+        if (guardBusy() || !caps().up) return;
+        st.pick = { mode: 'replace', catId, fileId };
+        const fi = fileInput(); fi.value = ''; fi.multiple = false; fi.click();
+    };
+
+    function tooBig(file) {
+        if (file.size > MAX_FILE_MB * 1024 * 1024) { toast(`الملف "${file.name}" أكبر من ${MAX_FILE_MB} ميغا`, '⚠️'); return true; }
+        return false;
+    }
+
+    async function addFiles(catId, files) {
+        const wsId = st.wsId;
+        await runBusy('جاري الرفع...', async () => {
+            let count = 0;
+            for (const file of files) {
+                if (tooBig(file)) continue;
+                if (!hasRoomFor(file.size)) break;
+                const label = `⬆ رفع "${file.name}"`;
+                const blob = await uploadBlob(wsId, file, label);
+                const meta = { id: newId('ff'), name: file.name, size: file.size, mime: file.type || '', blobKey: blob.blobKey, chunks: blob.chunks, uploadedAt: Date.now(), updatedAt: Date.now(), by: whoAmI() };
+                const ok = await mutateIndex(wsId, idx => {
+                    const c = idx.cats.find(x => x.id === catId);
+                    if (!c) return false;
+                    c.files.push(meta);
+                });
+                if (!ok) { await deleteBlob(blob.blobKey, blob.chunks); toast('التصنيف لم يعد موجوداً', '⚠️'); return; }
+                count++;
+            }
+            if (count) toast(count > 1 ? `تم رفع ${count} ملفات` : 'تم رفع الملف', '📁');
+        });
+    }
+
+    async function replaceFile(catId, fileId, file) {
+        if (tooBig(file)) return;
+        const curCat = st.index && st.index.cats.find(x => x.id === catId);
+        const curFile = curCat && curCat.files.find(x => x.id === fileId);
+        if (!hasRoomFor(file.size, curFile ? curFile.size : 0)) return;
+        const wsId = st.wsId;
+        await runBusy('جاري الاستبدال...', async () => {
+            const blob = await uploadBlob(wsId, file, `⇄ استبدال بـ "${file.name}"`);
+            let old = null;
+            const ok = await mutateIndex(wsId, idx => {
+                const c = idx.cats.find(x => x.id === catId);
+                const f = c && c.files.find(x => x.id === fileId);
+                if (!f) return false;
+                old = { blobKey: f.blobKey, chunks: f.chunks };
+                Object.assign(f, { name: file.name, size: file.size, mime: file.type || '', blobKey: blob.blobKey, chunks: blob.chunks, updatedAt: Date.now(), by: whoAmI() });
+            });
+            if (!ok) { await deleteBlob(blob.blobKey, blob.chunks); toast('الملف لم يعد موجوداً', '⚠️'); return; }
+            if (old) await deleteBlob(old.blobKey, old.chunks);
+            toast('تم استبدال الملف', '⇄');
+        });
+    }
+
+    document.addEventListener('change', (ev) => {
+        if (ev.target && ev.target.id === 'wsfFileInput') {
+            const files = Array.from(ev.target.files || []);
+            const pick = st.pick; st.pick = null;
+            if (!files.length || !pick || !st.wsId) return;
+            if (pick.mode === 'add') addFiles(pick.catId, files);
+            else replaceFile(pick.catId, pick.fileId, files[0]);
+        }
+    });
+
+    window.wsfDeleteFile = function (catId, fileId) {
+        if (guardBusy() || !caps().del) return;
+        const cat = st.index && st.index.cats.find(c => c.id === catId);
+        const f = cat && cat.files.find(x => x.id === fileId);
+        if (!f) return;
+        showCustomConfirm('🗑 حذف ملف', `حذف الملف "${f.name}" نهائياً من السحابة؟`, async () => {
+            const wsId = st.wsId;
+            let removed = null;
+            await runBusy('جاري الحذف...', async () => {
+                const ok = await mutateIndex(wsId, idx => {
+                    const c = idx.cats.find(x => x.id === catId);
+                    const i = c ? c.files.findIndex(x => x.id === fileId) : -1;
+                    if (i < 0) return false;
+                    removed = c.files.splice(i, 1)[0];
+                });
+                if (ok && removed) { await deleteBlob(removed.blobKey, removed.chunks); toast('تم حذف الملف', '🗑'); }
+            });
+        });
+    };
+
+    async function fetchFileBytes(f, onPart) {
+        const total = Math.max(1, Number(f.chunks) || 1);
+        const parts = new Array(total);
+        let next = 0, done = 0;
+        async function worker() {
+            while (next < total) {
+                const i = next++;
+                const d = await fsGet(`blob_${f.blobKey}_${i}`);
+                if (!d || !d.fields || !d.fields.data) { const e = new Error('missing chunk'); e.status = 404; throw e; }
+                parts[i] = b64ToBytes(d.fields.data.stringValue);
+                done++; onPart && onPart(done / total);
+            }
+        }
+        await Promise.all([worker(), worker(), worker()]);
+        return new Blob(parts, { type: f.mime || 'application/octet-stream' });
+    }
+    function loadJsZip() {
+        if (window.JSZip) return Promise.resolve(window.JSZip);
+        return new Promise((res, rej) => {
+            const sc = document.createElement('script');
+            sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+            sc.onload = () => window.JSZip ? res(window.JSZip) : rej(new Error('zip'));
+            sc.onerror = () => rej(new Error('zip'));
+            document.head.appendChild(sc);
+        });
+    }
+    const safeName = (n) => String(n || 'ملف').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'ملف';
+    window.wsfDownloadAllZip = async function () {
+        if (guardBusy() || !caps().dl || !st.index) return;
+        const all = [];
+        st.index.cats.forEach(c => c.files.forEach(f => all.push({ c, f })));
+        if (!all.length) { toast('لا توجد ملفات لتنزيلها', 'ℹ️'); return; }
+        const ws = currentWs();
+        await runBusy('⬇ تجهيز ملف ZIP...', async () => {
+            const JSZip = await loadJsZip();
+            const zip = new JSZip();
+            for (let k = 0; k < all.length; k++) {
+                const { c, f } = all[k];
+                const blob = await fetchFileBytes(f, (fr) => setStatus(`⬇ (${k + 1}/${all.length}) ${f.name}`, (k + fr) / all.length));
+                const folder = zip.folder(safeName(c.name));
+                let name = safeName(f.name), n = 1;
+                while (folder.file(name)) { const dot = name.lastIndexOf('.'); name = dot > 0 ? `${name.slice(0, dot)} (${++n})${name.slice(dot)}` : `${name} (${++n})`; }
+                folder.file(name, blob);
+            }
+            setStatus('🗜️ ضغط الملفات...', 1);
+            const out = await zip.generateAsync({ type: 'blob' });
+            const url = URL.createObjectURL(out);
+            const a = document.createElement('a');
+            a.href = url; a.download = `ملفات_${safeName(ws ? ws.name : 'الورشة')}_${fmtDate(Date.now())}.zip`;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 120000);
+            toast(`تم تنزيل ${all.length} ملف في ZIP`, '🗜️');
+        });
+    };
+    // حذف ملفات ورشة نهائياً (عند الحذف النهائي من السلة أو التصفير) حتى لا تبقى تحجز مساحة
+    window.purgeWsFilesForWorkshop = async function (wsId) {
+        if (!wsId) return;
+        try {
+            const idx = await loadIndex(wsId);
+            for (const c of idx.cats) for (const f of (c.files || [])) await deleteBlob(f.blobKey, f.chunks);
+            await fsDelete('idx_' + wsId);
+            refreshFilesUsage();
+        } catch (e) { console.warn('purge files', e); }
+    };
+
+    window.wsfDownload = async function (catId, fileId) {
+        if (guardBusy() || !caps().dl) return;
+        const cat = st.index && st.index.cats.find(c => c.id === catId);
+        const f = cat && cat.files.find(x => x.id === fileId);
+        if (!f) return;
+        await runBusy(`⬇ تنزيل "${f.name}"`, async () => {
+            const total = Math.max(1, Number(f.chunks) || 1);
+            const parts = new Array(total);
+            let next = 0, done = 0;
+            async function worker() {
+                while (next < total) {
+                    const i = next++;
+                    const d = await fsGet(`blob_${f.blobKey}_${i}`);
+                    if (!d || !d.fields || !d.fields.data) { const e = new Error('missing chunk'); e.status = 404; throw e; }
+                    parts[i] = b64ToBytes(d.fields.data.stringValue);
+                    done++;
+                    setStatus(`⬇ تنزيل "${f.name}" (${Math.round((done / total) * 100)}%)`, done / total);
+                }
+            }
+            await Promise.all([worker(), worker(), worker()]);
+            const blob = new Blob(parts, { type: f.mime || 'application/octet-stream' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = f.name || 'file';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+        });
+    };
+
+    try { updateWsFilesButton(); } catch (e) {}
+})();
+</script>
+
 </body>
 </html>
