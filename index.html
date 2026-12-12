@@ -1987,6 +1987,18 @@ button:focus-visible, a:focus-visible {
                     <select id="auditFilterWs" onchange="renderAuditLog()" class="px-3 py-2.5 rounded-xl border-2 border-slate-200 text-xs font-bold bg-slate-50"></select>
                     <input id="auditFilterText" oninput="renderAuditLog()" type="text" placeholder="بحث في التفاصيل..." class="px-3 py-2.5 rounded-xl border-2 border-slate-200 text-xs font-bold bg-slate-50">
                 </div>
+                <div id="auditAdminTools" class="hidden flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200">
+                    <label class="text-[11px] font-black text-rose-900">حذف تلقائي للأقدم من:</label>
+                    <select id="auditRetention" onchange="auditSetRetention(this.value)" class="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-white text-[11px] font-extrabold">
+                        <option value="7">أسبوع</option>
+                        <option value="30">30 يوماً</option>
+                        <option value="60">60 يوماً</option>
+                        <option value="90">90 يوماً</option>
+                        <option value="0">بدون حذف تلقائي</option>
+                    </select>
+                    <button type="button" onclick="auditClearOld()" class="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-500 hover:text-white text-amber-900 text-[11px] font-black transition">حذف الأقدم الآن</button>
+                    <button type="button" onclick="auditClearAll()" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-black transition">🗑 حذف السجل كله</button>
+                </div>
                 <div id="auditLogCount" class="text-[11px] font-extrabold text-slate-500"></div>
                 <div id="auditLogList" class="space-y-2"></div>
             </div>
@@ -2770,6 +2782,7 @@ button:focus-visible, a:focus-visible {
                 deletedWorkshops: validDeletedWorkshops,
                 professionCategories,
                 auditLog: Array.isArray(raw?.auditLog) ? raw.auditLog.filter(e => e && typeof e === 'object' && e.t).slice(-500) : (Array.isArray(appState.auditLog) ? appState.auditLog : []),
+                auditRetentionDays: (raw && raw.auditRetentionDays !== undefined && raw.auditRetentionDays !== null && !isNaN(Number(raw.auditRetentionDays))) ? Number(raw.auditRetentionDays) : (appState.auditRetentionDays !== undefined ? appState.auditRetentionDays : 60),
                 professionPhones: (() => {
                     const src = (raw && raw.professionPhones && typeof raw.professionPhones === 'object' && !Array.isArray(raw.professionPhones)) ? raw.professionPhones
                         : ((appState.professionPhones && typeof appState.professionPhones === 'object' && !Array.isArray(appState.professionPhones)) ? appState.professionPhones : {});
@@ -3077,7 +3090,8 @@ button:focus-visible, a:focus-visible {
                         companyLogo: String(appState.admin.companyLogo || '').trim(),
                         recovery: (appState.admin.recovery && appState.admin.recovery.h) ? appState.admin.recovery : null
                     },
-                    auditLog: Array.isArray(appState.auditLog) ? appState.auditLog.slice(-500) : [],
+                    auditLog: (window.pruneAuditLog ? window.pruneAuditLog(appState.auditLog) : (Array.isArray(appState.auditLog) ? appState.auditLog.slice(-500) : [])),
+                    auditRetentionDays: (appState.auditRetentionDays !== undefined && !isNaN(Number(appState.auditRetentionDays))) ? Number(appState.auditRetentionDays) : 60,
                     subUsers: appState.subUsers,
                     professionCategories: Array.isArray(appState.professionCategories) ? appState.professionCategories : [],
                     professionPhones: (appState.professionPhones && typeof appState.professionPhones === 'object' && !Array.isArray(appState.professionPhones)) ? appState.professionPhones : {},
@@ -5119,7 +5133,29 @@ button:focus-visible, a:focus-visible {
             if (!container) return;
             const categories = Array.isArray(appState.professionCategories) ? appState.professionCategories : [];
             const canEdit = canManageProfessionCategories();
-            container.innerHTML = categories.length ? categories.map((name, index) => {
+            // معلمون أُضيفوا من داخل كيّال ورشة معيّنة (سجل محلي) ولم يُسجَّلوا في القائمة العامة
+            const _isMgr = (currentUser.role === 'admin' || currentUser.role === 'manager');
+            const _visWs = _isMgr ? appState.workshops : getAccessibleWorkshops();
+            const _catKeys = new Set(categories.map(c => String(c).trim().toLowerCase()));
+            const _localMap = new Map();
+            _visWs.forEach(ws => (Array.isArray(ws.professionLedgers) ? ws.professionLedgers : []).forEach(l => {
+                const nm = l && String(l.teacher || '').trim();
+                if (!nm || _catKeys.has(nm.toLowerCase())) return;
+                const key = nm.toLowerCase();
+                if (!_localMap.has(key)) _localMap.set(key, { name: nm, rows: [] });
+                _localMap.get(key).rows.push({ ws, items: (l.items || []).length, pays: (l.payments || []).length });
+            }));
+            const _localHtml = Array.from(_localMap.values()).map(t => {
+                const wsLine = t.rows.map(r => `${escapeHtml(r.ws.name)} (${r.items} بند · ${r.pays} دفعة)`).join('، ');
+                const enc = encodeURIComponent(t.name);
+                return `<div class="p-3.5 rounded-2xl border-2 border-teal-200 bg-gradient-to-l from-teal-50 to-white flex items-start justify-between gap-3">
+                    <div class="min-w-0 flex-1"><div class="font-black text-slate-900 text-sm">${escapeHtml(t.name)} <span class="inline-flex px-2 py-0.5 rounded-full bg-teal-200 text-teal-900 text-[10px] font-black">مرتبط بالورشات</span></div>
+                    <div class="text-[11px] text-slate-500 font-semibold mt-1 leading-relaxed">الورشات: ${wsLine}</div></div>
+                    ${canEdit ? `<div class="flex flex-col gap-1.5 shrink-0"><button type="button" onclick="registerLocalProfessionTeacher('${enc}')" class="px-2.5 py-2 rounded-lg bg-teal-100 text-teal-800 text-[11px] font-black">تسجيل كمعلم عام</button><button type="button" onclick="deleteLocalProfessionTeacher('${enc}')" class="px-2.5 py-2 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-black">حذف</button></div>` : ''}
+                </div>`;
+            }).join('');
+            const _emptyHtml = '<div class="text-center p-8 rounded-2xl border-2 border-dashed border-slate-200 text-slate-500 text-sm font-bold">لا يوجد معلمون مضافون حالياً</div>';
+            const _regHtml = categories.length ? categories.map((name, index) => {
                 const visibleWorkshops = (currentUser.role === 'admin' || currentUser.role === 'manager') ? appState.workshops : getAccessibleWorkshops();
                 const paidWorkshops = visibleWorkshops.filter(ws => (ws.transactions || []).some(tx =>
                     tx.professionCategory === name && ['expense', 'payment', 'out'].includes(tx.type)
@@ -5132,7 +5168,8 @@ button:focus-visible, a:focus-visible {
                     <div class="text-[11px] text-slate-500 font-semibold mt-1 leading-relaxed">الورشات: ${workshopNames}</div></div>
                     ${canEdit ? `<div class="flex items-center gap-1.5 shrink-0"><button type="button" onclick="editProfessionCategory(${index})" class="px-2.5 py-2 rounded-lg bg-indigo-100 text-indigo-800 text-[11px] font-black">تعديل</button><button type="button" onclick="requestDeleteProfessionCategory(${index})" class="px-2.5 py-2 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-black">حذف</button></div>` : ''}
                 </div>`;
-            }).join('') : '<div class="text-center p-8 rounded-2xl border-2 border-dashed border-slate-200 text-slate-500 text-sm font-bold">لا يوجد معلمون مضافون حالياً</div>';
+            }).join('') : '';
+            container.innerHTML = (_localHtml + _regHtml) || _emptyHtml;
             const externalBox = document.getElementById('externalProfessionTeachersList');
             if (externalBox) { const ext=Array.isArray(appState.externalProfessionLedgers)?appState.externalProfessionLedgers:[]; externalBox.innerHTML=ext.length?ext.map((x,i)=>`<div class="p-3.5 rounded-2xl border border-violet-200 bg-gradient-to-l from-violet-50 via-indigo-50 to-white shadow-sm flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="font-black text-slate-900 text-sm">${escapeHtml(x.name)} <span class="inline-flex px-2 py-0.5 rounded-full bg-violet-200 text-violet-900 text-[10px] font-black">خارجي</span> ${professionPhoneBadge(x.phone)}</div><div class="text-[11px] text-slate-500 mt-1">${(x.items||[]).length} بند · ${(x.payments||[]).length} دفعة</div></div><div class="flex flex-wrap gap-1.5"><button type="button" onclick="openExternalProfessionLedger(${i})" class="px-3 py-2 rounded-xl bg-gradient-to-l from-indigo-700 to-violet-700 text-white text-xs font-black shadow">إدارة / طباعة</button><button type="button" onclick="renameExternalProfessionLedger(${i})" class="px-2.5 py-2 rounded-xl bg-amber-100 text-amber-900 text-xs font-black">تعديل الاسم</button><button type="button" onclick="deleteExternalProfessionLedger(${i})" class="px-2.5 py-2 rounded-xl bg-rose-100 text-rose-800 text-xs font-black">حذف</button></div></div>`).join(''):'<p class="text-xs text-slate-500">لا يوجد معلمون خارجيون</p>'; }
             const addBtn = document.querySelector('#professionTeachersModal button[onclick="quickAddProfessionCategoryFromModal()"]');
@@ -5157,6 +5194,33 @@ button:focus-visible, a:focus-visible {
             const saved = await saveToCloud();
             renderProfessionTeachersList();
             showToast(saved ? `تمت إضافة "${clean}" وحفظه بالسحابة` : 'تعذّر تأكيد الحفظ السحابي', saved ? '✅' : '⚠️');
+        }
+
+        async function registerLocalProfessionTeacher(enc) {
+            if (!canManageProfessionCategories()) { showToast('ليس لديك صلاحية', '🔒'); return; }
+            const name = decodeURIComponent(enc);
+            if (!Array.isArray(appState.professionCategories)) appState.professionCategories = [];
+            if (!appState.professionCategories.some(x => String(x).toLowerCase() === name.toLowerCase())) appState.professionCategories.push(name);
+            const saved = await saveToCloud();
+            renderProfessionTeachersList();
+            showToast(saved ? `تم تسجيل \"${name}\" كمعلم عام (يمكن ربطه بالحركات)` : 'تعذّر تأكيد الحفظ السحابي', saved ? '✅' : '⚠️');
+        }
+        function deleteLocalProfessionTeacher(enc) {
+            if (!canManageProfessionCategories()) { showToast('ليس لديك صلاحية', '🔒'); return; }
+            const name = decodeURIComponent(enc);
+            showCustomConfirm('🗑 حذف معلم', `حذف المعلم «${name}» مع كل بنوده ودفعاته في الورشات؟ لا يمكن التراجع.`, async () => {
+                const touched = [];
+                appState.workshops.forEach(ws => {
+                    if (!Array.isArray(ws.professionLedgers)) return;
+                    const before = ws.professionLedgers.length;
+                    ws.professionLedgers = ws.professionLedgers.filter(l => String(l.teacher || '').trim().toLowerCase() !== name.toLowerCase());
+                    if (ws.professionLedgers.length !== before) touched.push(ws.id);
+                });
+                let ok = true;
+                for (const id of touched) { const r = await saveToCloud(id); if (r === false) ok = false; }
+                renderProfessionTeachersList();
+                showToast(ok ? 'تم حذف المعلم' : 'تعذّر تأكيد الحذف السحابي', ok ? '✅' : '⚠️');
+            });
         }
 
         async function editProfessionCategory(index) {
@@ -8960,6 +9024,12 @@ function exportProfessionLedgerExcelLegacy(){
 #professionLedgerModal .pl-cc-remain{display:flex;justify-content:space-between;align-items:center;gap:8px;background:rgba(255,255,255,.15);border-radius:18px;padding:12px 14px}
 #professionLedgerModal .pl-cc-remain span{font-size:clamp(14px,3.8vw,18px);font-weight:900}
 #professionLedgerModal .pl-cc-remain b{font-size:clamp(18px,5.4vw,30px);font-weight:950;white-space:nowrap;font-variant-numeric:tabular-nums}
+#professionLedgerModal .pl-cc-remain b,#professionLedgerModal .pl-cc-row b{max-width:100%;overflow-wrap:anywhere}
+@media (max-width:520px){
+  #professionLedgerModal #plTotals{display:grid!important;grid-template-columns:1fr!important}
+  #professionLedgerModal .pl-cc-remain b{white-space:normal;font-size:clamp(20px,6.2vw,26px)}
+  #professionLedgerModal .pl-cc-row b{white-space:normal}
+}
 @media (max-width:560px){
   #professionLedgerModal #plTotals{gap:8px}
   #professionLedgerModal .pl-cc{padding:16px 12px;border-radius:20px;gap:10px}
@@ -9477,10 +9547,57 @@ function exportProfessionLedgerExcelLegacy(){
         $('auditFilterWs').innerHTML = '<option value="">كل الورشات</option>' + Object.keys(wss).map(function (u) { return '<option>' + esc(u) + '</option>'; }).join('');
         $('auditFilterText').value = '';
         auditShown = 100;
+        if (auditIsMgr()) { var _n = (appState.auditLog || []).length; appState.auditLog = window.pruneAuditLog(appState.auditLog); }
+        auditSync();
         window.renderAuditLog();
         openModal('auditLogModal');
     };
     window.auditShowMore = function () { auditShown += 100; window.renderAuditLog(); };
+
+    /* ---------- تنظيف السجل (توفير مساحة السحابة) ---------- */
+    window.pruneAuditLog = function (arr) {
+        arr = Array.isArray(arr) ? arr : [];
+        var d = Number(appState.auditRetentionDays);
+        if (isNaN(d)) d = 60;
+        var out = arr;
+        if (d > 0) { var cut = Date.now() - d * 86400000; out = arr.filter(function (e) { return e && e.t >= cut; }); }
+        return out.slice(-500);
+    };
+    function auditIsMgr() { try { return !!currentUser && (currentUser.role === 'admin' || currentUser.role === 'manager'); } catch (e) { return false; } }
+    function auditSync() {
+        var tools = $('auditAdminTools');
+        if (tools) tools.classList.toggle('hidden', !auditIsMgr());
+        var sel = $('auditRetention');
+        if (sel) { var d = Number(appState.auditRetentionDays); if (isNaN(d)) d = 60; sel.value = String(d); if (sel.value !== String(d)) sel.value = '60'; }
+    }
+    function auditPersist(msg, icon) {
+        window.renderAuditLog();
+        Promise.resolve(saveToCloud()).then(function () { try { showToast(msg, icon); } catch (e) {} });
+    }
+    window.auditSetRetention = function (v) {
+        if (!auditIsMgr()) return;
+        appState.auditRetentionDays = Number(v) || 0;
+        appState.auditLog = window.pruneAuditLog(appState.auditLog);
+        auditPersist(Number(v) ? 'سيتم حذف سجلات التعديلات الأقدم من ' + v + ' يوم تلقائياً' : 'تم إيقاف الحذف التلقائي للسجل', '🧹');
+    };
+    window.auditClearOld = function () {
+        if (!auditIsMgr()) return;
+        var d = Number(appState.auditRetentionDays);
+        if (!(d > 0)) { showToast('اختر مدة (مثلاً 30 يوماً) أولاً ليتم حذف الأقدم منها', 'ℹ️'); return; }
+        var before = (appState.auditLog || []).length;
+        appState.auditLog = window.pruneAuditLog(appState.auditLog);
+        var removed = before - appState.auditLog.length;
+        if (!removed) { showToast('لا توجد سجلات أقدم من ' + d + ' يوم', 'ℹ️'); return; }
+        auditPersist('تم حذف ' + removed + ' سجل قديم', '🧹');
+    };
+    window.auditClearAll = function () {
+        if (!auditIsMgr()) return;
+        showCustomConfirm('🗑 حذف سجل التعديلات', 'سيتم حذف كل سجل التعديلات نهائياً من السحابة. هل أنت متأكد؟', function () {
+            appState.auditLog = [];
+            window.__auditPush('del', 'سجل التعديلات', 'تم حذف سجل التعديلات بالكامل');
+            auditPersist('تم حذف سجل التعديلات', '🗑️');
+        });
+    };
     window.renderAuditLog = function () {
         var log = Array.isArray(appState.auditLog) ? appState.auditLog.slice().reverse() : [];
         var fu = $('auditFilterUser').value, fw = $('auditFilterWs').value, ft = $('auditFilterText').value.trim().toLowerCase();
