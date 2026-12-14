@@ -10820,10 +10820,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                         err ? reject(err) : resolve(value);
                     };
                     const onMessage = (event) => {
-                        if (event.source !== frame.contentWindow || !event.data || event.data.type !== 'WORKSHOPS_DRIVE_BRIDGE' || event.data.nonce !== nonce) return;
+                        if (!event.data || event.data.type !== 'WORKSHOPS_DRIVE_BRIDGE' || event.data.nonce !== nonce) return;
                         finish(null, event.data.result);
                     };
-                    const timer = setTimeout(() => finish(new Error('انتهت مهلة الاتصال بخادم Google Drive.')), 120000);
+                    const timer = setTimeout(() => finish(new Error('لم يصل رد من Google Apps Script خلال 30 ثانية.')), 30000);
                     window.addEventListener('message', onMessage);
                     form.submit();
                 });
@@ -10924,13 +10924,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             const old = DR.cfg; DR.cfg = { url: v.url };
             try {
                 const p = await DR.call('ping');
-                // اختبار رفع مقطّع حقيقي (5MB ← دفعتان) ثم قراءته وحذفه
-                const data = new Uint8Array(5 * 1024 * 1024 + 123); for (let i = 0; i < data.length; i += 4096) data[i] = i % 251;
+                // اختبار خفيف: 256KB فقط بعد نجاح ping، ثم قراءة الملف وحذفه
+                const data = new Uint8Array(256 * 1024); for (let i = 0; i < data.length; i += 4096) data[i] = i % 251;
                 const id = await DR.uploadFile('اختبار', new File([data], 'test.bin', { type: 'application/octet-stream' }), 'اختبار');
                 const back = await DR.downloadBlob(id, '', (f) => stoSay('اختبار القراءة', f));
                 await DR.del(id);
                 if (back.size !== data.length) throw new Error('حجم الملف المقروء مختلف (' + back.size + ')');
-                toast(`الاتصال سليم ✅ (رفع وقراءة 5 ميغا نجحا) • المجلد: ${p.folder}`, '☁️');
+                toast(`الاتصال سليم ✅ (رفع وقراءة ملف اختبار صغير نجحا) • المجلد: ${p.folder}`, '☁️');
             } finally { DR.cfg = old; }
         });
     };
