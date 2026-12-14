@@ -10798,11 +10798,43 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         async call(a, payload) {
             if (!this.ready()) { const er = new Error('Google Drive غير مضبوط'); er.drive = true; throw er; }
             const idToken = await ensureFirebaseAuth();
-            const r = await fetch(this.cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ idToken, a }, payload || {})) });
-            let j;
-            try { j = await r.json(); } catch (e) { const er = new Error('رد غير صالح من الخادم — تحقق من رابط النشر'); er.drive = true; throw er; }
-            if (!j.ok) { const er = new Error(j.err || 'خطأ من Drive'); er.drive = true; throw er; }
-            return j;
+            // Apps Script ContentService redirects cross-origin responses, which fetch cannot read reliably.
+            // Submit through a hidden iframe and receive the authenticated result via postMessage instead.
+            const nonce = (crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2));
+            const frame = document.createElement('iframe');
+            frame.name = 'drive_bridge_' + nonce.replace(/[^a-zA-Z0-9]/g, '');
+            frame.style.display = 'none'; frame.setAttribute('aria-hidden', 'true');
+            const form = document.createElement('form');
+            form.method = 'POST'; form.action = this.cfg.url; form.target = frame.name; form.style.display = 'none';
+            const field = document.createElement('input'); field.type = 'hidden'; field.name = 'payload';
+            field.value = JSON.stringify(Object.assign({ idToken, a, bridgeNonce: nonce }, payload || {}));
+            form.appendChild(field);
+            document.body.append(frame, form);
+            try {
+                const j = await new Promise((resolve, reject) => {
+                    let settled = false;
+                    const finish = (err, value) => {
+                        if (settled) return; settled = true;
+                        window.removeEventListener('message', onMessage);
+                        clearTimeout(timer);
+                        err ? reject(err) : resolve(value);
+                    };
+                    const onMessage = (event) => {
+                        if (event.source !== frame.contentWindow || !event.data || event.data.type !== 'WORKSHOPS_DRIVE_BRIDGE' || event.data.nonce !== nonce) return;
+                        finish(null, event.data.result);
+                    };
+                    const timer = setTimeout(() => finish(new Error('انتهت مهلة الاتصال بخادم Google Drive.')), 120000);
+                    window.addEventListener('message', onMessage);
+                    form.submit();
+                });
+                if (!j || !j.ok) { const er = new Error((j && j.err) || 'رد غير صالح من الخادم'); er.drive = true; throw er; }
+                return j;
+            } catch (e) {
+                if (!e.drive) e.drive = true;
+                throw e;
+            } finally {
+                form.remove(); frame.remove();
+            }
         },
         // رفع مقطّع (4MB لكل دفعة) → يرجع معرّف الملف على Drive
         async uploadFile(wsName, file, label) {
