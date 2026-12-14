@@ -544,8 +544,8 @@ button:focus-visible, a:focus-visible {
 
             <form id="loginForm" class="space-y-4">
                 <div>
-                    <label class="block text-xs font-extrabold text-slate-700 mb-1.5">اسم المستخدم</label>
-                    <input type="text" id="loginUsername" required autocomplete="username" placeholder="أدخل اسم المستخدم..."
+                    <label class="block text-xs font-extrabold text-slate-700 mb-1.5">البريد الإلكتروني</label>
+                    <input type="email" id="loginUsername" required autocomplete="username" placeholder="أدخل بريدك الإلكتروني..."
                         class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50 transition">
                 </div>
                 <div>
@@ -2104,7 +2104,82 @@ button:focus-visible, a:focus-visible {
         const CLOUD_MAX_BYTES = 1024 * 1024 * 1024; // 1 GB
         const TRASH_RETENTION_DAYS = 30;
         const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
-        const AUTH_SESSION_KEY = 'workshops_cloud_auth_session_v1';
+        const AUTH_SESSION_KEY = 'workshops_cloud_auth_session_v2';
+        // Firebase Authentication REST configuration (the API key is public by design).
+        const FIREBASE_WEB_API_KEY = 'AIzaSyB0FSJ2FcABlW5wlIStf_VJbCOVtMLZyHY';
+        const ADMIN_FIREBASE_UID = 'jqjxplUQhcXKA0U8SBix04vTGkp2'; // حساب المدير الوحيد المسموح له
+        let firebaseAuthSession = null;
+        let firebaseAuthRefreshPromise = null;
+        const nativeFetch = window.fetch.bind(window);
+
+        async function firebaseAuthRequest(path, body) {
+            const response = await nativeFetch(`https://identitytoolkit.googleapis.com/v1/${path}?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const code = data && data.error && data.error.message ? data.error.message : 'AUTH_FAILED';
+                const messages = {
+                    EMAIL_NOT_FOUND: 'البريد الإلكتروني غير مسجل.',
+                    INVALID_PASSWORD: 'كلمة المرور غير صحيحة.',
+                    INVALID_LOGIN_CREDENTIALS: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+                    USER_DISABLED: 'تم تعطيل هذا الحساب.',
+                    TOO_MANY_ATTEMPTS_TRY_LATER: 'محاولات كثيرة. حاول لاحقاً.',
+                    OPERATION_NOT_ALLOWED: 'تسجيل الدخول بالبريد وكلمة المرور غير مفعّل في Firebase.'
+                };
+                throw new Error(messages[code] || `تعذر تسجيل الدخول (${code})`);
+            }
+            return data;
+        }
+
+        async function firebaseSignIn(email, password) {
+            const data = await firebaseAuthRequest('accounts:signInWithPassword', { email, password, returnSecureToken: true });
+            if (data.localId !== ADMIN_FIREBASE_UID) throw new Error('هذا الحساب ليس حساب المدير المعتمد.');
+            firebaseAuthSession = {
+                idToken: data.idToken, refreshToken: data.refreshToken, uid: data.localId,
+                email: data.email || email, expiresAt: Date.now() + Math.max(60, Number(data.expiresIn) - 60) * 1000
+            };
+            persistAuthSession();
+            return firebaseAuthSession;
+        }
+
+        async function ensureFirebaseAuth(forceRefresh = false) {
+            if (!firebaseAuthSession || !firebaseAuthSession.refreshToken) throw new Error('يلزم تسجيل الدخول أولاً.');
+            if (firebaseAuthSession.uid !== ADMIN_FIREBASE_UID) throw new Error('هذا الحساب ليس حساب المدير المعتمد.');
+            if (!forceRefresh && firebaseAuthSession.idToken && Date.now() < firebaseAuthSession.expiresAt) return firebaseAuthSession.idToken;
+            if (firebaseAuthRefreshPromise) return firebaseAuthRefreshPromise;
+            firebaseAuthRefreshPromise = (async () => {
+                const response = await nativeFetch(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: firebaseAuthSession.refreshToken }).toString()
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || !data.id_token) throw new Error('انتهت جلسة الدخول. سجّل الدخول من جديد.');
+                firebaseAuthSession.idToken = data.id_token;
+                firebaseAuthSession.refreshToken = data.refresh_token || firebaseAuthSession.refreshToken;
+                firebaseAuthSession.uid = data.user_id || firebaseAuthSession.uid;
+                if (firebaseAuthSession.uid !== ADMIN_FIREBASE_UID) throw new Error('تغيّرت هوية حساب المدير.');
+                firebaseAuthSession.expiresAt = Date.now() + Math.max(60, Number(data.expires_in) - 60) * 1000;
+                persistAuthSession();
+                return firebaseAuthSession.idToken;
+            })();
+            try { return await firebaseAuthRefreshPromise; }
+            finally { firebaseAuthRefreshPromise = null; }
+        }
+
+        // Every Firestore REST request must carry a valid Firebase ID token.
+        window.fetch = async function (input, init) {
+            const url = typeof input === 'string' ? input : (input && input.url) || '';
+            if (url.startsWith('https://firestore.googleapis.com/')) {
+                const token = await ensureFirebaseAuth();
+                const requestInit = Object.assign({}, init || {});
+                const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
+                headers.set('Authorization', `Bearer ${token}`);
+                requestInit.headers = headers;
+                return nativeFetch(input, requestInit);
+            }
+            return nativeFetch(input, init);
+        };
 
         // علم سوريا الأخضر الجديد (علم الثورة السورية الأخضر بثلاث نجمات حمراء)
         const SYRIA_GREEN_FLAG_SVG = `<svg viewBox="0 0 36 24" class="inline-block w-4 h-3 rounded-[2px] border border-white/30 shrink-0 align-middle" xmlns="http://www.w3.org/2000/svg" aria-label="علم سوريا الأخضر"><rect width="36" height="8" y="0" fill="#007A3D"/><rect width="36" height="8" y="8" fill="#FFFFFF"/><rect width="36" height="8" y="16" fill="#000000"/><polygon points="9,9.3 9.7,11.3 11.8,11.3 10.1,12.5 10.7,14.5 9,13.3 7.3,14.5 7.9,12.5 6.2,11.3 8.3,11.3" fill="#CE1126"/><polygon points="18,9.3 18.7,11.3 20.8,11.3 19.1,12.5 19.7,14.5 18,13.3 16.3,14.5 16.9,12.5 15.2,11.3 17.3,11.3" fill="#CE1126"/><polygon points="27,9.3 27.7,11.3 29.8,11.3 28.1,12.5 28.7,14.5 27,13.3 25.3,14.5 25.9,12.5 24.2,11.3 26.3,11.3" fill="#CE1126"/></svg>`;
@@ -3302,20 +3377,21 @@ button:focus-visible, a:focus-visible {
         }
 
         // ==================== 7. AUTHENTICATION, ROLES & SESSION PERSISTENCE ====================
-        function persistAuthSession(username, password) {
+        function persistAuthSession() {
             try {
+                if (!firebaseAuthSession) return;
                 sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify({
-                    username,
-                    password,
+                    refreshToken: firebaseAuthSession.refreshToken,
+                    uid: firebaseAuthSession.uid,
+                    email: firebaseAuthSession.email,
                     activeWorkshopId: activeWorkshopId || null
                 }));
             } catch (e) {}
         }
 
         function clearAuthSession() {
-            try {
-                sessionStorage.removeItem(AUTH_SESSION_KEY);
-            } catch (e) {}
+            try { sessionStorage.removeItem(AUTH_SESSION_KEY); } catch (e) {}
+            firebaseAuthSession = null;
         }
 
         function authenticateAgainstCloudState(u, p) {
@@ -3361,34 +3437,34 @@ button:focus-visible, a:focus-visible {
 
         document.getElementById('loginForm').addEventListener('submit', async (e) => {
             e.preventDefault();
-            const u = document.getElementById('loginUsername').value.trim();
-            const p = document.getElementById('loginPassword').value.trim();
+            const email = document.getElementById('loginUsername').value.trim();
+            const password = document.getElementById('loginPassword').value;
             const errBox = document.getElementById('loginError');
             const btn = document.getElementById('loginSubmitBtn');
-
             errBox.classList.add('hidden');
             btn.disabled = true;
-            btn.innerHTML = '<span>جاري التحقق وجلب البيانات من السحابة...</span>';
-
-            const ok = await fetchFromCloud(false);
-
-            btn.disabled = false;
-            btn.innerHTML = '<span>تسجيل الدخول إلى النظام</span>';
-
-            if (!ok && !hasFetchedInitialCloud) {
-                errBox.textContent = '⚠️ تعذر الاتصال بالسحابة حالياً، يرجى التحقق من الإنترنت أو مفتاح السحابة.';
-                errBox.classList.remove('hidden');
-                return;
-            }
-
-            if (authenticateAgainstCloudState(u, p)) {
-                persistAuthSession(u, p);
+            btn.innerHTML = '<span>جاري التحقق من حساب المدير...</span>';
+            try {
+                await firebaseSignIn(email, password);
+                if (firebaseAuthSession.uid !== ADMIN_FIREBASE_UID) throw new Error('هذا الحساب ليس حساب المدير المعتمد.');
+                const ok = await fetchFromCloud(false);
+                if (!ok && !hasFetchedInitialCloud) throw new Error('تم التحقق من الحساب لكن تعذر جلب بيانات الموقع من Firestore.');
+                currentUser = {
+                    role: 'admin', username: appState.admin.username || 'admin', password: '',
+                    fullName: appState.admin.fullName || '', phone: appState.admin.phone || '',
+                    companyName: appState.admin.companyName || '', companyLogo: appState.admin.companyLogo || '',
+                    permissions: getFullManagerPermissionsObj(), allowedWorkshops: 'ALL'
+                };
+                persistAuthSession();
                 enterApplication();
-                return;
+            } catch (err) {
+                clearAuthSession();
+                errBox.textContent = '⚠️ ' + (err && err.message ? err.message : 'تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.');
+                errBox.classList.remove('hidden');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<span>تسجيل الدخول إلى النظام</span>';
             }
-
-            errBox.textContent = '❌ اسم المستخدم أو كلمة المرور غير صحيحة!';
-            errBox.classList.remove('hidden');
         });
 
         function getEffectiveUserPrintProfile() {
@@ -8037,22 +8113,27 @@ button:focus-visible, a:focus-visible {
                 const rawSession = sessionStorage.getItem(AUTH_SESSION_KEY);
                 if (!rawSession) return;
                 const parsed = JSON.parse(rawSession);
-                if (!parsed || !isValidCredentialStr(parsed.username) || !isValidCredentialStr(parsed.password)) return;
-
-                if (authenticateAgainstCloudState(String(parsed.username).trim(), String(parsed.password).trim())) {
-                    if (parsed.activeWorkshopId) {
-                        activeWorkshopId = parsed.activeWorkshopId;
-                    }
-                    enterApplication();
-                } else {
-                    clearAuthSession();
-                }
-            } catch (e) {}
+                if (!parsed || !parsed.refreshToken || !parsed.uid) return;
+                firebaseAuthSession = { refreshToken: parsed.refreshToken, uid: parsed.uid, email: parsed.email || '', idToken: '', expiresAt: 0 };
+                await ensureFirebaseAuth(true);
+                if (firebaseAuthSession.uid !== parsed.uid) throw new Error('تغيّرت هوية الحساب.');
+                if (firebaseAuthSession.uid !== ADMIN_FIREBASE_UID) throw new Error('هذا الحساب ليس حساب المدير المعتمد.');
+                const loaded = await fetchFromCloud(false);
+                if (!loaded && !hasFetchedInitialCloud) throw new Error('تعذر تحميل بيانات الموقع.');
+                activeWorkshopId = parsed.activeWorkshopId || null;
+                currentUser = {
+                    role: 'admin', username: appState.admin.username || 'admin', password: '',
+                    fullName: appState.admin.fullName || '', phone: appState.admin.phone || '',
+                    companyName: appState.admin.companyName || '', companyLogo: appState.admin.companyLogo || '',
+                    permissions: getFullManagerPermissionsObj(), allowedWorkshops: 'ALL'
+                };
+                enterApplication();
+            } catch (e) { clearAuthSession(); }
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
             applyCloudProjectEndpoint(FIREBASE_PROJECT_ID, false);
-            await fetchFromCloud(false);
+            updateCloudStatusUI(false, 'سجّل الدخول للاتصال الآمن بالسحابة');
             await restoreSessionIfAvailable();
         });
     </script>
@@ -9785,13 +9866,18 @@ function exportProfessionLedgerExcelLegacy(){
     /* ---------- نسيت كلمة المرور (من شاشة الدخول) ---------- */
     function fpLock() { try { return JSON.parse(localStorage.getItem('fp_lock') || '{}'); } catch (e) { return {}; } }
     function fpSetLock(o) { try { localStorage.setItem('fp_lock', JSON.stringify(o)); } catch (e) {} }
-    window.openForgotPasswordModal = function () {
-        ['fpCode', 'fpNewPass', 'fpNewPass2'].forEach(function (id) { $(id).value = ''; });
-        var lu = $('loginUsername'); $('fpUsername').value = lu ? lu.value.trim() : '';
-        $('fpError').classList.add('hidden');
-        $('fpForm').classList.remove('hidden');
-        $('fpDoneArea').classList.add('hidden');
-        openModal('forgotPasswordModal');
+    window.openForgotPasswordModal = async function () {
+        var email = $('loginUsername') ? $('loginUsername').value.trim() : '';
+        if (!email) { showToast('أدخل بريدك الإلكتروني أولاً ثم اضغط نسيت كلمة المرور.', 'ℹ️'); return; }
+        try {
+            var response = await nativeFetch(`https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ requestType: 'PASSWORD_RESET', email: email })
+            });
+            var data = await response.json().catch(function () { return {}; });
+            if (!response.ok) throw new Error(data && data.error && data.error.message || 'تعذر إرسال رسالة الاستعادة.');
+            showToast('أرسلنا رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني.', '✅');
+        } catch (e) { showToast('تعذر إرسال رابط الاستعادة. تحقق من البريد وإعدادات Firebase.', '⚠️'); }
     };
     window.submitForgotPassword = async function (e) {
         e.preventDefault();
@@ -10085,9 +10171,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         <div class="p-4 space-y-4 overflow-y-auto flex-1 text-xs font-bold">
             <section class="rounded-2xl border-2 border-slate-200 p-3 space-y-2">
                 <div class="font-black text-sm text-indigo-950">1) حساب Google Drive</div>
-                <p class="text-[11px] text-slate-500 leading-relaxed">الصق رابط نشر الخادم (Apps Script) وكلمة السر. الحسابات تبقى بـ Firebase، والملفات فقط تذهب لـ Drive. لتغيير الحساب لاحقاً انشر الخادم من حساب آخر وضع رابطه هنا.</p>
+                <p class="text-[11px] text-slate-500 leading-relaxed">الصق رابط نشر الخادم (Apps Script). يتحقق الخادم من حساب المدير عبر Firebase تلقائياً؛ لا توجد كلمة سر ثابتة مخزنة بالموقع.</p>
                 <input id="stoUrl" type="text" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 focus:border-indigo-500 outline-none text-xs">
-                <input id="stoKey" type="password" dir="ltr" placeholder="كلمة السر (SECRET)" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 focus:border-indigo-500 outline-none text-xs">
                 <div class="flex gap-2">
                     <button type="button" onclick="stoTest()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black">اختبار الاتصال</button>
                     <button type="button" onclick="stoSave()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black">💾 حفظ</button>
@@ -10700,19 +10785,20 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             try {
                 const d = await fsGet('config_storage');
                 const p = d && d.fields && d.fields.payload ? JSON.parse(d.fields.payload.stringValue || '{}') : {};
-                this.cfg = { url: String(p.url || '').trim(), key: String(p.key || '').trim() };
-            } catch (e) { if (this.cfg === null) this.cfg = { url: '', key: '' }; }
+                this.cfg = { url: String(p.url || '').trim() };
+            } catch (e) { if (this.cfg === null) this.cfg = { url: '' }; }
             this.loadedAt = Date.now();
             return this.cfg;
         },
-        ready() { return !!(this.cfg && this.cfg.url && this.cfg.key); },
-        async save(url, key) {
-            await fsPatch('config_storage', { payload: { stringValue: JSON.stringify({ url, key }) }, updatedAt: { integerValue: String(Date.now()) } });
-            this.cfg = { url, key }; this.loadedAt = Date.now();
+        ready() { return !!(this.cfg && this.cfg.url && firebaseAuthSession && firebaseAuthSession.refreshToken); },
+        async save(url) {
+            await fsPatch('config_storage', { payload: { stringValue: JSON.stringify({ url }) }, updatedAt: { integerValue: String(Date.now()) } });
+            this.cfg = { url }; this.loadedAt = Date.now();
         },
         async call(a, payload) {
             if (!this.ready()) { const er = new Error('Google Drive غير مضبوط'); er.drive = true; throw er; }
-            const r = await fetch(this.cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ key: this.cfg.key, a }, payload || {})) });
+            const idToken = await ensureFirebaseAuth();
+            const r = await fetch(this.cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ idToken, a }, payload || {})) });
             let j;
             try { j = await r.json(); } catch (e) { const er = new Error('رد غير صالح من الخادم — تحقق من رابط النشر'); er.drive = true; throw er; }
             if (!j.ok) { const er = new Error(j.err || 'خطأ من Drive'); er.drive = true; throw er; }
@@ -10774,7 +10860,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     window.openStorageModal = async function () {
         if (!stoIsAdmin()) { toast('هذه الإعدادات للمدير فقط', '🔒'); return; }
         await DR.ensure(true);
-        $s('stoUrl').value = DR.cfg.url || ''; $s('stoKey').value = DR.cfg.key || '';
+        $s('stoUrl').value = DR.cfg.url || '';
         $s('stoInfo').textContent = DR.ready() ? 'مفعّل: الملفات الجديدة تُحفظ على Google Drive.' : 'غير مفعّل: الملفات تُحفظ بـ Firebase (مساحة محدودة).';
         stoSay('');
         openModal('storageModal');
@@ -10788,15 +10874,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         finally { stoBusy = false; stoSay(''); }
     }
     function readInputs() {
-        const url = $s('stoUrl').value.trim(), key = $s('stoKey').value.trim();
+        const url = $s('stoUrl').value.trim();
         if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(url)) { toast('الرابط يجب أن يكون رابط نشر Apps Script وينتهي بـ /exec', '⚠️'); return null; }
-        if (key.length < 6) { toast('كلمة السر قصيرة', '⚠️'); return null; }
-        return { url, key };
+        return { url };
     }
     window.stoSave = function () {
         const v = readInputs(); if (!v) return;
         stoRun('جاري الحفظ...', async () => {
-            await DR.save(v.url, v.key);
+            await DR.save(v.url);
             $s('stoInfo').textContent = 'مفعّل: الملفات الجديدة تُحفظ على Google Drive.';
             toast('تم حفظ إعدادات Drive', '✅');
         });
@@ -10804,7 +10889,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     window.stoTest = function () {
         const v = readInputs(); if (!v) return;
         stoRun('جاري اختبار الاتصال...', async () => {
-            const old = DR.cfg; DR.cfg = { url: v.url, key: v.key };
+            const old = DR.cfg; DR.cfg = { url: v.url };
             try {
                 const p = await DR.call('ping');
                 // اختبار رفع مقطّع حقيقي (5MB ← دفعتان) ثم قراءته وحذفه
