@@ -1,4 +1,4 @@
-name = "warshat-cloud-api"
+name = "warshat-cloud-api-v2"
 main = "worker-index.js"
 compatibility_date = "2026-12-15"
 compatibility_flags = ["nodejs_compat"]
