@@ -1,0 +1,16 @@
+{
+  "name": "warshat-cloud",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev worker-index.js",
+    "deploy": "wrangler deploy worker-index.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}
