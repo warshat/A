@@ -1,0 +1,8 @@
+name = "warshat-cloud-api"
+main = "worker-index.js"
+compatibility_date = "2026-12-15"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+SESSION_DAYS = "7"
+ALLOWED_ORIGINS = "https://warshat.github.io"
