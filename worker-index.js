@@ -23,7 +23,7 @@ function cors(request, env) {
   return {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "content-type, authorization",
+    "access-control-allow-headers": "content-type, authorization, x-bootstrap-key",
     "access-control-max-age": "86400",
     "vary": "Origin",
   };
@@ -105,7 +105,11 @@ async function handle(request, env) {
     try {
       const rows = await sql`SELECT NOW() AS database_time`;
       return json(request, env, { status: "ok", database: "connected", time: rows[0].database_time });
-    } catch {
+    } catch (error) {
+      console.error("HEALTH_CHECK_FAILED", {
+        name: error?.name || "Error",
+        code: error?.code || error?.cause?.code || "NO_CODE",
+      });
       return json(request, env, { status: "error", database: "unavailable" }, 503);
     }
   }
@@ -194,8 +198,18 @@ document.getElementById('f').addEventListener('submit',async e=>{
       `;
       if (!rows.length) return json(request, env, { error: "تم إنشاء حساب مسبقاً أو يوجد مستخدم بالفعل." }, 409);
       return json(request, env, { status: "owner_created" }, 201);
-    } catch {
-      return json(request, env, { error: "تعذر إكمال الإعداد. لم يتم تأكيد إنشاء الحساب." }, 503);
+    } catch (error) {
+      // Never log request body, password, bootstrap secret, or SQL text.
+      console.error("OWNER_SETUP_FAILED", {
+        name: error?.name || "Error",
+        code: error?.code || error?.cause?.code || "NO_CODE",
+        constraint: error?.constraint || null,
+        table: error?.table || null,
+      });
+      return json(request, env, {
+        error: "تعذر إكمال الإعداد. راجع سجلات الخادم لمعرفة رمز الخطأ.",
+        diagnosticId: "OWNER_SETUP_FAILED"
+      }, 503);
     }
   }
 
@@ -216,7 +230,13 @@ document.getElementById('f').addEventListener('submit',async e=>{
       await sql`INSERT INTO user_sessions (user_id,token_hash,expires_at)
         VALUES (${user.id},${tokenHash},NOW()+(${days} * INTERVAL '1 day'))`;
       return json(request, env, { token, user: { id:user.id,email:user.email,displayName:user.display_name } });
-    } catch { return json(request, env, { error: "Login service temporarily unavailable" }, 503); }
+    } catch (error) {
+      console.error("LOGIN_FAILED", {
+        name: error?.name || "Error",
+        code: error?.code || error?.cause?.code || "NO_CODE",
+      });
+      return json(request, env, { error: "Login service temporarily unavailable" }, 503);
+    }
   }
 
   if (request.method === "GET" && path === "/api/auth/me") {
@@ -233,7 +253,13 @@ document.getElementById('f').addEventListener('submit',async e=>{
         FROM organization_members om JOIN organizations o ON o.id=om.organization_id
         WHERE om.user_id=${user.user_id} AND o.deleted_at IS NULL ORDER BY o.name`;
       return json(request, env, { user:{id:user.user_id,email:user.email,displayName:user.display_name},organizations });
-    } catch { return json(request, env, { error: "Unable to load account" }, 503); }
+    } catch (error) {
+      console.error("AUTH_ME_FAILED", {
+        name: error?.name || "Error",
+        code: error?.code || error?.cause?.code || "NO_CODE",
+      });
+      return json(request, env, { error: "Unable to load account" }, 503);
+    }
   }
 
   if (request.method === "POST" && path === "/api/auth/logout") {
@@ -244,7 +270,13 @@ document.getElementById('f').addEventListener('submit',async e=>{
         await sql`UPDATE user_sessions SET revoked_at=NOW() WHERE token_hash=${tokenHash} AND revoked_at IS NULL`;
       }
       return json(request, env, { status: "signed_out" });
-    } catch { return json(request, env, { error: "Unable to sign out" }, 503); }
+    } catch (error) {
+      console.error("LOGOUT_FAILED", {
+        name: error?.name || "Error",
+        code: error?.code || error?.cause?.code || "NO_CODE",
+      });
+      return json(request, env, { error: "Unable to sign out" }, 503);
+    }
   }
 
   return json(request, env, { error: "Not found" }, 404);
@@ -252,7 +284,14 @@ document.getElementById('f').addEventListener('submit',async e=>{
 
 export default {
   async fetch(request, env) {
-    try { return await handle(request, env); }
-    catch { return response({ error: "Internal server error" }, 500); }
+    try {
+      return await handle(request, env);
+    } catch (error) {
+      console.error("WORKER_UNHANDLED_ERROR", {
+        name: error?.name || "Error",
+        code: error?.code || error?.cause?.code || "NO_CODE",
+      });
+      return response({ error: "Internal server error" }, 500);
+    }
   },
 };
