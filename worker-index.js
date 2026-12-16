@@ -51,12 +51,25 @@ function unb64(s) {
 }
 
 async function hashPassword(password) {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations: 210000, hash: "SHA-256" }, key, 256
-  );
-  return `pbkdf2-sha256$210000$${b64(salt)}$${b64(new Uint8Array(bits))}`;
+  let hashStage = "random_salt";
+  try {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    hashStage = "import_key";
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    hashStage = "derive_bits";
+    const bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt, iterations: 210000, hash: "SHA-256" }, key, 256
+    );
+    hashStage = "encode_hash";
+    return `pbkdf2-sha256$210000$${b64(salt)}$${b64(new Uint8Array(bits))}`;
+  } catch (error) {
+    // Keep the underlying crypto error details out of logs and responses.
+    const diagnostic = new Error("PASSWORD_HASH_FAILED");
+    diagnostic.hashStage = hashStage;
+    diagnostic.originalName = error?.name || "Error";
+    diagnostic.originalCode = error?.code || "NO_CODE";
+    throw diagnostic;
+  }
 }
 
 async function verifyPassword(password, stored) {
@@ -210,8 +223,9 @@ document.getElementById('f').addEventListener('submit',async e=>{
       // Never log request body, password, bootstrap secret, SQL text, or raw error messages.
       console.error("OWNER_SETUP_FAILED", {
         stage: setupStage,
-        name: error?.name || "Error",
-        code: error?.code || error?.cause?.code || "NO_CODE",
+        hashStage: error?.hashStage || null,
+        name: error?.originalName || error?.name || "Error",
+        code: error?.originalCode || error?.code || error?.cause?.code || "NO_CODE",
         causeName: error?.cause?.name || null,
         causeCode: error?.cause?.code || null,
         constraint: error?.constraint || null,
