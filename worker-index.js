@@ -163,12 +163,18 @@ document.getElementById('f').addEventListener('submit',async e=>{
         !validEmail(email) || password.length < 12 || password.length > 1024)
       return json(request, env, { error: "تحقق من الحقول. كلمة المرور يجب ألا تقل عن 12 محرفاً." }, 400);
 
+    let setupStage = "unexpected";
     try {
+      setupStage = "guard_table";
       await sql`CREATE TABLE IF NOT EXISTS app_setup_guard (
         id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id = TRUE),
         completed_at TIMESTAMPTZ
       )`;
+
+      setupStage = "password_hash";
       const passwordHash = await hashPassword(password);
+
+      setupStage = "owner_insert_cte";
       const rows = await sql`
         WITH claim AS (
           INSERT INTO app_setup_guard (id, completed_at)
@@ -196,19 +202,25 @@ document.getElementById('f').addEventListener('submit',async e=>{
         )
         SELECT completed_at FROM finish
       `;
+
+      setupStage = "complete";
       if (!rows.length) return json(request, env, { error: "تم إنشاء حساب مسبقاً أو يوجد مستخدم بالفعل." }, 409);
       return json(request, env, { status: "owner_created" }, 201);
     } catch (error) {
-      // Never log request body, password, bootstrap secret, or SQL text.
+      // Never log request body, password, bootstrap secret, SQL text, or raw error messages.
       console.error("OWNER_SETUP_FAILED", {
+        stage: setupStage,
         name: error?.name || "Error",
         code: error?.code || error?.cause?.code || "NO_CODE",
+        causeName: error?.cause?.name || null,
+        causeCode: error?.cause?.code || null,
         constraint: error?.constraint || null,
         table: error?.table || null,
       });
       return json(request, env, {
         error: "تعذر إكمال الإعداد. راجع سجلات الخادم لمعرفة رمز الخطأ.",
-        diagnosticId: "OWNER_SETUP_FAILED"
+        diagnosticId: "OWNER_SETUP_FAILED",
+        diagnosticStage: setupStage
       }, 503);
     }
   }
