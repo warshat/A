@@ -6,17 +6,12 @@ const JSON_HEADERS = {
   "x-content-type-options": "nosniff",
 };
 
-function response(data, status = 200, extraHeaders = {}) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { ...JSON_HEADERS, ...extraHeaders },
-  });
+function response(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...headers } });
 }
-
 function allowedOrigins(env) {
   return (env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
 }
-
 function cors(request, env) {
   const origin = request.headers.get("Origin");
   if (!origin || !allowedOrigins(env).includes(origin)) return {};
@@ -28,79 +23,30 @@ function cors(request, env) {
     "vary": "Origin",
   };
 }
-
 function json(request, env, data, status = 200) {
   return response(data, status, cors(request, env));
 }
-
 function equal(a, b) {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
-
-function b64(bytes) {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-
-function unb64(s) {
-  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
-}
-
-async function hashPassword(password) {
-  let hashStage = "random_salt";
-  try {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    hashStage = "import_key";
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-    hashStage = "derive_bits";
-    const bits = await crypto.subtle.deriveBits(
-      { name: "PBKDF2", salt, iterations: 210000, hash: "SHA-256" }, key, 256
-    );
-    hashStage = "encode_hash";
-    return `pbkdf2-sha256$210000$${b64(salt)}$${b64(new Uint8Array(bits))}`;
-  } catch (error) {
-    // Keep the underlying crypto error details out of logs and responses.
-    const diagnostic = new Error("PASSWORD_HASH_FAILED");
-    diagnostic.hashStage = hashStage;
-    diagnostic.originalName = error?.name || "Error";
-    diagnostic.originalCode = error?.code || "NO_CODE";
-    throw diagnostic;
-  }
-}
-
-async function verifyPassword(password, stored) {
-  const p = String(stored || "").split("$");
-  if (p.length !== 4 || p[0] !== "pbkdf2-sha256") return false;
-  const iterations = Number(p[1]);
-  if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 1000000) return false;
-  try {
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-    const bits = await crypto.subtle.deriveBits(
-      { name: "PBKDF2", salt: unb64(p[2]), iterations, hash: "SHA-256" }, key, 256
-    );
-    return equal(b64(new Uint8Array(bits)), p[3]);
-  } catch { return false; }
-}
-
-async function sha256(value) {
-  return b64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
-}
-
 function randomToken() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
 }
-
 function bearer(request) {
   const m = (request.headers.get("Authorization") || "").match(/^Bearer ([a-f0-9]{64})$/);
   return m ? m[1] : null;
 }
-
 function validEmail(value) {
   return typeof value === "string" && value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+async function sha256(value) {
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
 }
 
 async function handle(request, env) {
@@ -119,10 +65,7 @@ async function handle(request, env) {
       const rows = await sql`SELECT NOW() AS database_time`;
       return json(request, env, { status: "ok", database: "connected", time: rows[0].database_time });
     } catch (error) {
-      console.error("HEALTH_CHECK_FAILED", {
-        name: error?.name || "Error",
-        code: error?.code || error?.cause?.code || "NO_CODE",
-      });
+      console.error("HEALTH_CHECK_FAILED", { name: error?.name || "Error", code: error?.code || error?.cause?.code || "NO_CODE" });
       return json(request, env, { status: "error", database: "unavailable" }, 503);
     }
   }
@@ -176,16 +119,18 @@ document.getElementById('f').addEventListener('submit',async e=>{
         !validEmail(email) || password.length < 12 || password.length > 1024)
       return json(request, env, { error: "تحقق من الحقول. كلمة المرور يجب ألا تقل عن 12 محرفاً." }, 400);
 
-    let setupStage = "unexpected";
+    let setupStage = "password_hash";
     try {
+      // bcrypt hash is generated inside Neon; password is passed only as a bound SQL parameter.
+      const hashed = await sql`SELECT crypt(${password}, gen_salt('bf', 12)) AS password_hash`;
+      const passwordHash = hashed[0]?.password_hash;
+      if (typeof passwordHash !== "string" || !passwordHash.startsWith("$2")) throw new Error("BCRYPT_HASH_FAILED");
+
       setupStage = "guard_table";
       await sql`CREATE TABLE IF NOT EXISTS app_setup_guard (
         id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id = TRUE),
         completed_at TIMESTAMPTZ
       )`;
-
-      setupStage = "password_hash";
-      const passwordHash = await hashPassword(password);
 
       setupStage = "owner_insert_cte";
       const rows = await sql`
@@ -215,26 +160,19 @@ document.getElementById('f').addEventListener('submit',async e=>{
         )
         SELECT completed_at FROM finish
       `;
-
       setupStage = "complete";
       if (!rows.length) return json(request, env, { error: "تم إنشاء حساب مسبقاً أو يوجد مستخدم بالفعل." }, 409);
       return json(request, env, { status: "owner_created" }, 201);
     } catch (error) {
-      // Never log request body, password, bootstrap secret, SQL text, or raw error messages.
       console.error("OWNER_SETUP_FAILED", {
-        stage: setupStage,
-        hashStage: error?.hashStage || null,
-        name: error?.originalName || error?.name || "Error",
-        code: error?.originalCode || error?.code || error?.cause?.code || "NO_CODE",
-        causeName: error?.cause?.name || null,
-        causeCode: error?.cause?.code || null,
-        constraint: error?.constraint || null,
-        table: error?.table || null,
+        stage: setupStage, name: error?.name || "Error",
+        code: error?.code || error?.cause?.code || "NO_CODE",
+        causeName: error?.cause?.name || null, causeCode: error?.cause?.code || null,
+        constraint: error?.constraint || null, table: error?.table || null,
       });
       return json(request, env, {
         error: "تعذر إكمال الإعداد. راجع سجلات الخادم لمعرفة رمز الخطأ.",
-        diagnosticId: "OWNER_SETUP_FAILED",
-        diagnosticStage: setupStage
+        diagnosticId: "OWNER_SETUP_FAILED", diagnosticStage: setupStage
       }, 503);
     }
   }
@@ -247,9 +185,11 @@ document.getElementById('f').addEventListener('submit',async e=>{
     if (!validEmail(email) || !password || password.length > 1024)
       return json(request, env, { error: "Email or password is incorrect" }, 401);
     try {
-      const users = await sql`SELECT id,email,display_name,password_hash FROM app_users WHERE email=${email} AND disabled_at IS NULL LIMIT 1`;
+      const users = await sql`SELECT id,email,display_name,
+        (password_hash = crypt(${password}, password_hash)) AS password_ok
+        FROM app_users WHERE email=${email} AND disabled_at IS NULL LIMIT 1`;
       const user = users[0];
-      if (!user || !(await verifyPassword(password, user.password_hash)))
+      if (!user || user.password_ok !== true)
         return json(request, env, { error: "Email or password is incorrect" }, 401);
       const token = randomToken(), tokenHash = await sha256(token);
       const days = Math.min(Math.max(Number(env.SESSION_DAYS || 7), 1), 30);
@@ -257,10 +197,7 @@ document.getElementById('f').addEventListener('submit',async e=>{
         VALUES (${user.id},${tokenHash},NOW()+(${days} * INTERVAL '1 day'))`;
       return json(request, env, { token, user: { id:user.id,email:user.email,displayName:user.display_name } });
     } catch (error) {
-      console.error("LOGIN_FAILED", {
-        name: error?.name || "Error",
-        code: error?.code || error?.cause?.code || "NO_CODE",
-      });
+      console.error("LOGIN_FAILED", { name: error?.name || "Error", code: error?.code || error?.cause?.code || "NO_CODE" });
       return json(request, env, { error: "Login service temporarily unavailable" }, 503);
     }
   }
@@ -280,10 +217,7 @@ document.getElementById('f').addEventListener('submit',async e=>{
         WHERE om.user_id=${user.user_id} AND o.deleted_at IS NULL ORDER BY o.name`;
       return json(request, env, { user:{id:user.user_id,email:user.email,displayName:user.display_name},organizations });
     } catch (error) {
-      console.error("AUTH_ME_FAILED", {
-        name: error?.name || "Error",
-        code: error?.code || error?.cause?.code || "NO_CODE",
-      });
+      console.error("AUTH_ME_FAILED", { name: error?.name || "Error", code: error?.code || error?.cause?.code || "NO_CODE" });
       return json(request, env, { error: "Unable to load account" }, 503);
     }
   }
@@ -297,10 +231,7 @@ document.getElementById('f').addEventListener('submit',async e=>{
       }
       return json(request, env, { status: "signed_out" });
     } catch (error) {
-      console.error("LOGOUT_FAILED", {
-        name: error?.name || "Error",
-        code: error?.code || error?.cause?.code || "NO_CODE",
-      });
+      console.error("LOGOUT_FAILED", { name: error?.name || "Error", code: error?.code || error?.cause?.code || "NO_CODE" });
       return json(request, env, { error: "Unable to sign out" }, 503);
     }
   }
@@ -310,13 +241,9 @@ document.getElementById('f').addEventListener('submit',async e=>{
 
 export default {
   async fetch(request, env) {
-    try {
-      return await handle(request, env);
-    } catch (error) {
-      console.error("WORKER_UNHANDLED_ERROR", {
-        name: error?.name || "Error",
-        code: error?.code || error?.cause?.code || "NO_CODE",
-      });
+    try { return await handle(request, env); }
+    catch (error) {
+      console.error("WORKER_UNHANDLED_ERROR", { name: error?.name || "Error", code: error?.code || error?.cause?.code || "NO_CODE" });
       return response({ error: "Internal server error" }, 500);
     }
   },
