@@ -6,3 +6,4 @@ compatibility_flags = ["nodejs_compat"]
 [vars]
 SESSION_DAYS = "7"
 ALLOWED_ORIGINS = "https://warshat.github.io"
+# Trigger first Cloudflare build
