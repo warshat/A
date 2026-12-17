@@ -43,13 +43,15 @@ ALTER TABLE cash_transfers
     CHECK (currency IN ('USD','SYP')),
   ADD COLUMN IF NOT EXISTS extra_data JSONB NOT NULL DEFAULT '{}'::jsonb;
 
+-- Keep old attachment metadata classified as legacy. New R2 uploads must
+-- explicitly set storage_provider='r2' and provide an object_key.
 ALTER TABLE transaction_attachments
   ADD COLUMN IF NOT EXISTS legacy_id TEXT,
   ADD COLUMN IF NOT EXISTS object_key TEXT,
   ADD COLUMN IF NOT EXISTS content_type TEXT,
   ADD COLUMN IF NOT EXISTS checksum_sha256 TEXT,
-  ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'r2'
-    CHECK (storage_provider IN ('r2'));
+  ADD COLUMN IF NOT EXISTS storage_provider TEXT NOT NULL DEFAULT 'legacy'
+    CHECK (storage_provider IN ('legacy','r2'));
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_organizations_legacy
   ON organizations(legacy_id) WHERE legacy_id IS NOT NULL;
