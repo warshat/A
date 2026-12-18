@@ -900,6 +900,9 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
       const can = action => owner || manager || (action === 'upload' ? permissions.filesUpload === true :
         action === 'download' ? permissions.filesView === true && permissions.filesDownload === true :
         action === 'delete' ? permissions.filesDelete === true : false);
+      // New Drive folders use immutable tenant/workshop IDs, never workshop names.
+      // Existing registry rows keep their legacy folder_name so old files remain readable.
+      const driveFolderKey = ws => `o${String(organizationId).replace(/-/g,'')}_w${String(ws.id).replace(/-/g,'')}`;
       const callDriveRaw = async (action, payload = {}) => {
         const response = await fetch(env.DRIVE_BRIDGE_URL, {
           method:'POST', headers:{'content-type':'application/json'},
@@ -961,17 +964,18 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         if (!ws || ws.deleted_at) return json(request, env, { error:"Files access denied for this workshop" }, 403);
         const size = Number(body.size);
         if (!Number.isSafeInteger(size) || size < 0 || size > 500 * 1024 * 1024) return json(request, env, { error:"Invalid file size" }, 400);
-        const result = await callDrive('init',{ws:ws.name,name:String(body.name || 'file').slice(0,180),mime:String(body.mime || 'application/octet-stream').slice(0,120),size});
+        const folderName = driveFolderKey(ws);
+        const result = await callDrive('init',{ws:folderName,name:String(body.name || 'file').slice(0,180),mime:String(body.mime || 'application/octet-stream').slice(0,120),size});
         if (result.done && result.id) {
           await sql`INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
-            VALUES (${organizationId},${ws.id},${ws.name},${result.id},${String(result.name || body.name || 'file')},${String(result.mime || body.mime || 'application/octet-stream')},${size},${actor.user_id})
+            VALUES (${organizationId},${ws.id},${folderName},${result.id},${String(result.name || body.name || 'file')},${String(result.mime || body.mime || 'application/octet-stream')},${size},${actor.user_id})
             ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`;
           return json(request, env, {ok:true,done:true,id:result.id});
         }
         if (!result.session) return json(request, env, { error:"Drive did not create an upload session" }, 502);
         const sessions = await sql`INSERT INTO drive_upload_sessions
           (organization_id,user_id,workshop_id,folder_name,session_url,file_name,mime_type,expected_size)
-          VALUES (${organizationId},${actor.user_id},${ws.id},${ws.name},${result.session},${String(body.name || 'file').slice(0,180)},
+          VALUES (${organizationId},${actor.user_id},${ws.id},${folderName},${result.session},${String(body.name || 'file').slice(0,180)},
             ${String(body.mime || 'application/octet-stream').slice(0,120)},${size}) RETURNING id`;
         return json(request, env, {ok:true,done:false,sessionId:sessions[0].id});
       }
@@ -1097,9 +1101,10 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         const target = await hasFilesWorkshop(body.targetWsId);
         const sourceWorkshop = source ? await hasFilesWorkshop(source.legacy_id) : null;
         if (!source || !sourceWorkshop || !target || target.deleted_at) return json(request, env, { error:"File copy scope denied" }, 403);
-        const result = await callDrive('copy',{id:source.drive_file_id,wsSource:source.folder_name || source.workshop_name,wsTarget:target.name});
+        const targetFolderName = driveFolderKey(target);
+        const result = await callDrive('copy',{id:source.drive_file_id,wsSource:source.folder_name || source.workshop_name,wsTarget:targetFolderName});
         await sql`INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
-          VALUES (${organizationId},${target.id},${target.name},${result.id},${String(result.name || source.file_name)},${String(result.mime || source.mime_type)},${Number(result.size) || source.size_bytes},${actor.user_id})
+          VALUES (${organizationId},${target.id},${targetFolderName},${result.id},${String(result.name || source.file_name)},${String(result.mime || source.mime_type)},${Number(result.size) || source.size_bytes},${actor.user_id})
           ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`;
         return json(request, env, {ok:true,id:result.id});
       }
