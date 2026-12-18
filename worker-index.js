@@ -983,25 +983,30 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         if (!can('upload')) return json(request, env, { error:"File upload permission denied" }, 403);
         const sessionId = String(body.sessionId || '');
         if (!uuidPattern.test(sessionId)) return json(request, env, { error:"Invalid upload session" }, 400);
-        const sessions = await sql`SELECT s.id,s.session_url,s.workshop_id,s.folder_name,s.expected_size,s.uploaded_bytes,s.file_name,s.mime_type,w.legacy_id,w.name AS workshop_name
+        const sessions = await sql`SELECT s.id,s.session_url,s.workshop_id,s.folder_name,s.expected_size,s.uploaded_bytes,s.file_name,s.mime_type,
+            s.completed_at,s.drive_file_id,(s.expires_at>NOW()) AS session_active,w.legacy_id,w.name AS workshop_name
           FROM drive_upload_sessions s JOIN workshops w ON w.id=s.workshop_id
-          WHERE s.id=${sessionId} AND s.organization_id=${organizationId} AND s.user_id=${actor.user_id}
-            AND s.expires_at>NOW() AND s.completed_at IS NULL LIMIT 1`;
+          WHERE s.id=${sessionId} AND s.organization_id=${organizationId} AND s.user_id=${actor.user_id} LIMIT 1`;
         const session = sessions[0];
         const sessionWorkshop = session ? await hasFilesWorkshop(session.legacy_id) : null;
         if (!session || !sessionWorkshop || sessionWorkshop.deleted_at) return json(request, env, { error:"Upload session expired or not permitted" }, 403);
+        // A retry after a lost response must return the already-created file, not a false failure.
+        if (session.completed_at && session.drive_file_id)
+          return json(request, env, {ok:true,done:true,id:session.drive_file_id,nextStart:Number(session.expected_size)});
+        if (!session.session_active) return json(request, env, { error:"Upload session expired or not permitted" }, 403);
         const start = Number(body.start), size = Number(body.size), data = String(body.data || '');
         if (!Number.isSafeInteger(start) || start < 0 || size !== Number(session.expected_size) || !data || data.length > 1400000 || !/^[A-Za-z0-9+/=]+$/.test(data))
           return json(request, env, { error:"Invalid upload chunk" }, 400);
         const byteCount = Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+        const confirmedOffset = Number(session.uploaded_bytes);
         if (byteCount < 1 || byteCount > 1024*1024 || start + byteCount > size ||
-            (start !== Number(session.uploaded_bytes) && start + byteCount !== Number(session.uploaded_bytes)))
+            start > confirmedOffset || confirmedOffset > start + byteCount)
           return json(request, env, { error:"Upload chunk range is out of sequence" }, 409);
         const result = await callDrive('chunk',{session:session.session_url,start,size,mime:session.mime_type,data});
         const nextStart = Number(result.nextStart);
         const done = result.done === true;
         if (!Number.isSafeInteger(nextStart) || nextStart < 0 || nextStart > size ||
-            (done ? (!result.id || nextStart !== size) : nextStart <= start))
+            (!done && nextStart >= size) || (done && (!result.id || nextStart !== size)))
           return json(request, env, { error:"Drive returned an invalid upload offset" }, 502);
         if (done) {
           await sql.transaction([
@@ -1012,7 +1017,7 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
               ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`,
           ]);
         } else {
-          await sql`UPDATE drive_upload_sessions SET uploaded_bytes=GREATEST(uploaded_bytes,${nextStart})
+          await sql`UPDATE drive_upload_sessions SET uploaded_bytes=${nextStart}
             WHERE id=${session.id} AND organization_id=${organizationId} AND completed_at IS NULL`;
         }
         return json(request, env, {ok:true,done,id:result.id || null,nextStart});
