@@ -2769,16 +2769,19 @@ button:focus-visible, a:focus-visible {
         async function fetchAllDocsInCollection(collectionName) {
             const docs = [];
             let pageToken = '';
-            try {
-                do {
-                    const url = `${FIRESTORE_ROOT_URL}/${collectionName}?pageSize=300${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
-                    const res = await fetch(url, { cache: 'no-store' });
-                    if (!res.ok) break;
-                    const data = await res.json();
-                    if (Array.isArray(data.documents)) docs.push(...data.documents);
-                    pageToken = data.nextPageToken || '';
-                } while (pageToken);
-            } catch (e) {}
+            const seenTokens = new Set();
+            do {
+                const url = `${FIRESTORE_ROOT_URL}/${collectionName}?pageSize=300${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) throw new Error(`تعذرت قراءة المجموعة ${collectionName} (HTTP ${res.status})`);
+                const data = await res.json();
+                if (!data || !Array.isArray(data.documents)) throw new Error(`استجابة غير صالحة للمجموعة ${collectionName}`);
+                docs.push(...data.documents);
+                const next = data.nextPageToken || '';
+                if (next && seenTokens.has(next)) throw new Error(`تكرار رمز الصفحات للمجموعة ${collectionName}`);
+                if (next) seenTokens.add(next);
+                pageToken = next;
+            } while (pageToken);
             return docs;
         }
 
@@ -10571,7 +10574,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                     catch (error) { lastError = error; await sleep(1200 * (attempt + 1)); }
                 }
                 if (!result) throw lastError || new Error('تعذر رفع دفعة الملف');
-                start = end;
+                const nextStart = Number(result.nextStart);
+                start = Number.isSafeInteger(nextStart) && nextStart > start && nextStart <= file.size
+                    ? nextStart : (result.done ? file.size : end);
                 setStatus(`${label} (${Math.round((start / file.size) * 100)}%)`, start / file.size);
                 if (result.done) id = result.id;
             }

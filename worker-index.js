@@ -1248,8 +1248,8 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
           if (id === 'config_storage') return owner;
           const wsId = await workshopIdForDocument(collection, id, fields);
           if (!wsId || !(await hasFilesWorkshop(String(wsId)))) return false;
-          if (id.startsWith('blob_')) return owner || manager || (permissions.filesView !== false && permissions.filesDownload === true);
-          return owner || manager || permissions.filesView !== false;
+          if (id.startsWith('blob_')) return owner || manager || (permissions.filesView === true && permissions.filesDownload === true);
+          return owner || manager || permissions.filesView === true;
         }
         return owner;
       };
@@ -1334,7 +1334,7 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
 
       const tail = path.slice(firestoreRoot.length);
       if (tail === ':runQuery' && request.method === 'POST') {
-        if (!(owner || manager || permissions.filesView !== false)) return json(request, env, { error: 'Files access denied' }, 403);
+        if (!(owner || manager || permissions.filesView === true)) return json(request, env, { error: 'Files access denied' }, 403);
         let body; try { body = await request.json(); } catch { return json(request, env, { error: 'Invalid JSON' }, 400); }
         const collection = body?.structuredQuery?.from?.[0]?.collectionId;
         if (collection !== 'workshops_files_store') return json(request, env, { error: 'Unsupported query' }, 400);
@@ -1364,15 +1364,21 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         return json(request, env, { error: 'Invalid document identifier' }, 400);
 
       if (!documentId && request.method === 'GET') {
+        const requestedSize = Number(url.searchParams.get('pageSize') || 300);
+        const pageSize = Number.isInteger(requestedSize) ? Math.min(300, Math.max(1, requestedSize)) : 300;
+        const token = url.searchParams.get('pageToken') || '0';
+        const offset = /^\d{1,12}$/.test(token) ? Number(token) : NaN;
+        if (!Number.isSafeInteger(offset) || offset < 0) return json(request, env, { error: 'Invalid page token' }, 400);
         const rows = await sql`SELECT document_id,fields FROM legacy_cloud_documents
           WHERE organization_id=${organizationId} AND collection_name=${collection}
-          ORDER BY document_id LIMIT 300`;
+          ORDER BY document_id LIMIT ${pageSize + 1} OFFSET ${offset}`;
+        const hasMore = rows.length > pageSize;
         const documents = [];
-        for (const row of rows) if (await canReadDocument(collection,row.document_id,row.fields)) {
+        for (const row of rows.slice(0, pageSize)) if (await canReadDocument(collection,row.document_id,row.fields)) {
           const fields = await firestoreFields(collection,row.document_id,row.fields);
           documents.push(makeDocument(collection,row.document_id,fields));
         }
-        return json(request, env, { documents });
+        return json(request, env, { documents, nextPageToken: hasMore ? String(offset + pageSize) : null });
       }
       if (!documentId) return json(request, env, { error: 'Document id is required' }, 400);
       const existing = await loadDocument(collection,documentId);
