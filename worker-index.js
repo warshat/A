@@ -22,7 +22,7 @@ function cors(request, env) {
   return {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-    "access-control-allow-headers": "content-type, authorization, x-bootstrap-key, x-organization-id",
+    "access-control-allow-headers": "content-type, authorization, x-bootstrap-key, x-organization-id, if-match, if-none-match",
     "access-control-max-age": "86400",
     "vary": "Origin",
   };
@@ -670,471 +670,9 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
   }
 
 
-  // One-time, owner-only legacy import. The payload is a sanitized, prevalidated mapping file.
+  // Legacy import is intentionally disabled. New installations start with empty data.
   if (request.method === "POST" && path === "/api/import/legacy-disabled") {
-    const token = bearer(request);
-    if (!token) return json(request, env, { error: "Authentication required" }, 401);
-    const organizationId = request.headers.get("x-organization-id") || "";
-    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (!uuidPattern.test(organizationId)) return json(request, env, { error: "Invalid organizationId" }, 400);
-    try {
-      const tokenHash = await sha256(token);
-      const actors = await sql`SELECT s.user_id,om.role FROM user_sessions s
-        JOIN organization_members om ON om.user_id=s.user_id AND om.organization_id=${organizationId}
-        JOIN app_users u ON u.id=s.user_id JOIN organizations o ON o.id=om.organization_id
-        WHERE s.token_hash=${tokenHash} AND s.expires_at>NOW() AND s.revoked_at IS NULL
-          AND u.disabled_at IS NULL AND om.member_status='active' AND o.deleted_at IS NULL LIMIT 1`;
-      const actor = actors[0];
-      if (!actor || actor.role !== "owner") return json(request, env, { error: "Owner access required" }, 403);
-      const rawBody = await request.text();
-      if (new TextEncoder().encode(rawBody).length > 5 * 1024 * 1024) return json(request, env, { error: "Import file is too large" }, 413);
-      let data; try { data = JSON.parse(rawBody); } catch { return json(request, env, { error: "Invalid import JSON" }, 400); }
-      if (data?.format !== "warshat-relational-import-preview-v1" || !data.legacyState || !data.organization || !data.counts ||
-          !/^[a-f0-9]{64}$/i.test(String(data.sourceDigest || "")) || !/^[a-f0-9]{64}$/i.test(String(data.mappingDigest || "")))
-        return json(request, env, { error: "Unsupported legacy import file" }, 400);
-      const unsignedData = { ...data }; delete unsignedData.mappingDigest;
-      if (await sha256Hex(JSON.stringify(unsignedData)) !== data.mappingDigest)
-        return json(request, env, { error: "Import mapping digest mismatch" }, 400);
-      const arrays = ["workshops","cashboxes","categories","transactions","transfers","ledgers","ledgerItems","ledgerPayments","subaccounts"];
-      if (arrays.some(key => !Array.isArray(data[key]))) return json(request, env, { error: "Import file is incomplete" }, 400);
-      if (data.workshops.length !== data.counts.workshops || data.cashboxes.length !== data.counts.cashboxes ||
-          data.categories.length !== data.counts.categories || data.transactions.length !== data.counts.financialTransactions ||
-          data.transfers.length !== data.counts.cashTransfers || data.ledgers.length !== data.counts.workshopLedgers + data.counts.externalLedgers ||
-          data.ledgerItems.length !== data.counts.ledgerItems || data.ledgerPayments.length !== data.counts.ledgerPayments ||
-          data.subaccounts.length !== data.counts.subaccounts)
-        return json(request, env, { error: "Import counts do not match the payload" }, 400);
-      const importedLogins = data.subaccounts.map(x => String(x.loginName || "").trim().toLowerCase());
-      if (importedLogins.some(x => x.length < 2 || x.length > 80) || new Set(importedLogins).size !== importedLogins.length)
-        return json(request, env, { error: "Imported account names are invalid or duplicated" }, 400);
-      if (data.transactions.some(x => !['income','expense'].includes(x.transactionType) || !['USD','SYP'].includes(x.currency) || !Number.isFinite(Number(x.amount)) || Number(x.amount) < 0) ||
-          data.transfers.some(x => !['USD','SYP'].includes(x.currency) || !Number.isFinite(Number(x.amountOut)) || !Number.isFinite(Number(x.amountIn)) || Number(x.amountOut) < 0 || Number(x.amountIn) < 0))
-        return json(request, env, { error: "Invalid transaction data in import file" }, 400);
-      const movementIds = [...data.transactions, ...data.transfers].map(x => String(x.legacyId)).sort();
-      if (new Set(movementIds).size !== movementIds.length || await sha256Hex(movementIds.join("\n")) !== data.sourceDigest)
-        return json(request, env, { error: "Import integrity check failed" }, 400);
-      if (data.counts.zeroValueIncome !== data.transactions.filter(x => x.transactionType === "income" && Number(x.amount) === 0).length ||
-          data.counts.zeroValueExchanges !== data.transfers.filter(x => Number(x.amountOut) === 0 && Number(x.amountIn) === 0).length)
-        return json(request, env, { error: "Zero-value movement check failed" }, 400);
-      const duplicates = await sql`SELECT
-          EXISTS(SELECT 1 FROM legacy_import_runs WHERE organization_id=${organizationId}) AS imported,
-          EXISTS(SELECT 1 FROM workshops WHERE organization_id=${organizationId}) AS has_workshops,
-          EXISTS(SELECT 1 FROM legacy_cloud_documents WHERE organization_id=${organizationId}) AS has_documents`;
-      if (duplicates[0]?.imported || duplicates[0]?.has_workshops || duplicates[0]?.has_documents)
-        return json(request, env, { error: "This organization is not empty or has already been imported" }, 409);
-      const collisions = await sql`SELECT x."loginName" FROM jsonb_to_recordset(${JSON.stringify(data.subaccounts)}::jsonb)
-          AS x("loginName" text) JOIN app_users u ON lower(u.email)=lower(x."loginName") OR lower(u.login_name)=lower(x."loginName") LIMIT 1`;
-      if (collisions.length) return json(request, env, { error: "An imported login name conflicts with an existing account identity" }, 409);
-
-      const state = JSON.parse(JSON.stringify(data.legacyState));
-      if (state.admin && typeof state.admin === "object") {
-        delete state.admin.password; delete state.admin.recovery; delete state.admin.passwordHash;
-      }
-      delete state.subUsers;
-      const now = Date.now();
-      const docs = [
-        { collectionName:"workshops_accounting_sync", documentId:"cloud_master_v8", fields:{ payload:{stringValue:JSON.stringify(state)}, updatedAt:{integerValue:String(now)} } },
-        { collectionName:"workshops_accounting_sync", documentId:"cloud_backup_latest", fields:{ payload:{stringValue:JSON.stringify(state)}, updatedAt:{integerValue:String(now)} } },
-        ...((state.workshops || []).map(w => ({ collectionName:"workshops_accounting_sync", documentId:`ws_doc_${w.id}`, fields:{ payload:{stringValue:JSON.stringify(w)}, updatedAt:{integerValue:String(now)} } }))),
-        ...((state.deletedWorkshops || []).map(w => ({ collectionName:"workshops_accounting_sync", documentId:`trash_ws_doc_${w.id}`, fields:{ payload:{stringValue:JSON.stringify(w)}, updatedAt:{integerValue:String(now)} } }))),
-      ];
-      const deletedSnapshots = (state.deletedWorkshops || []).map(w => ({
-        legacyId:String(w.id), snapshot:w,
-        deletedAt:w.deletedAt ? (typeof w.deletedAt === 'number' ? new Date(w.deletedAt).toISOString() : String(w.deletedAt)) : null,
-      }));
-      const settings = data.settings || {};
-      const summary = { ...data.counts, sourceDigest:data.sourceDigest, sourceFormat:data.format };
-      const queries = [
-        sql`UPDATE organizations SET name=${String(data.organization.name || "Warshat")},
-          engineer_name=${data.organization.ownerDisplayName || null},phone=${data.organization.ownerPhone || null},
-          legacy_id=COALESCE(legacy_id,${"firestore:" + organizationId}),settings=${JSON.stringify(settings)}::jsonb
-          WHERE id=${organizationId}`,
-        sql`UPDATE app_users SET display_name=${String(data.organization.ownerDisplayName || "Owner")},
-          phone=${data.organization.ownerPhone || null} WHERE id=${actor.user_id}`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(data.workshops)}::jsonb) AS x(
-            "legacyId" text,name text,description text,active boolean,"currencyMode" text,"sortOrder" integer,
-            "companyName" text,"engineerName" text,"workshopNumber" text,deleted boolean,"deletedAt" text,"extraData" jsonb))
-          INSERT INTO workshops (organization_id,legacy_id,name,description,is_active,currency_mode,sort_order,
-            company_name,engineer_name,workshop_number,extra_data,deleted_at)
-          SELECT ${organizationId},s."legacyId",name,description,COALESCE(active,true),
-            CASE WHEN s."currencyMode" IN ('USD','SYP','DUAL') THEN s."currencyMode" ELSE 'DUAL' END,
-            COALESCE(s."sortOrder",0),s."companyName",s."engineerName",s."workshopNumber",COALESCE(s."extraData",'{}'::jsonb),
-            CASE WHEN s.deleted THEN COALESCE(NULLIF(s."deletedAt",'')::timestamptz,NOW()) ELSE NULL END
-          FROM src s
-          ON CONFLICT (organization_id,legacy_id) WHERE legacy_id IS NOT NULL DO UPDATE SET
-            name=EXCLUDED.name,description=EXCLUDED.description,is_active=EXCLUDED.is_active,
-            currency_mode=EXCLUDED.currency_mode,sort_order=EXCLUDED.sort_order,company_name=EXCLUDED.company_name,
-            engineer_name=EXCLUDED.engineer_name,workshop_number=EXCLUDED.workshop_number,
-            extra_data=EXCLUDED.extra_data,deleted_at=EXCLUDED.deleted_at`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(data.cashboxes)}::jsonb) AS x(
-            "legacyId" text,"workshopLegacyId" text,currency text))
-          INSERT INTO cashboxes (organization_id,workshop_id,currency)
-          SELECT ${organizationId},w.id,s.currency FROM src s JOIN workshops w
-            ON w.organization_id=${organizationId} AND w.legacy_id=s."workshopLegacyId"
-          WHERE s.currency IN ('USD','SYP') ON CONFLICT (workshop_id,currency) DO NOTHING`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(data.categories)}::jsonb) AS x(
-            "legacyId" text,"workshopLegacyId" text,name text,scope text,"sortOrder" integer))
-          INSERT INTO categories (organization_id,workshop_id,name,scope,legacy_id,sort_order)
-          SELECT ${organizationId},w.id,s.name,'workshop',s."legacyId",COALESCE(s."sortOrder",0)
-          FROM src s JOIN workshops w ON w.organization_id=${organizationId} AND w.legacy_id=s."workshopLegacyId"
-          ON CONFLICT (organization_id,legacy_id) WHERE legacy_id IS NOT NULL DO UPDATE SET
-            workshop_id=EXCLUDED.workshop_id,name=EXCLUDED.name,scope=EXCLUDED.scope,sort_order=EXCLUDED.sort_order`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(data.transactions)}::jsonb) AS x(
-            "legacyId" text,"workshopLegacyId" text,"cashboxLegacyId" text,"categoryLegacyId" text,
-            "transactionType" text,amount numeric,currency text,description text,"transactionDate" text,
-            "professionCategory" text,"extraData" jsonb)), mapped AS (
-            SELECT s.*,w.id AS workshop_id,cb.id AS cashbox_id,c.id AS category_id
-            FROM src s JOIN workshops w ON w.organization_id=${organizationId} AND w.legacy_id=s."workshopLegacyId"
-            JOIN cashboxes cb ON cb.organization_id=${organizationId} AND cb.workshop_id=w.id AND cb.currency=s.currency
-            LEFT JOIN categories c ON c.organization_id=${organizationId} AND c.legacy_id=s."categoryLegacyId"
-          )
-          INSERT INTO financial_transactions (organization_id,workshop_id,cashbox_id,category_id,transaction_type,
-            amount,currency,description,transaction_date,created_by,legacy_id,profession_category,extra_data)
-          SELECT ${organizationId},s.workshop_id,s.cashbox_id,s.category_id,s."transactionType",s.amount,s.currency,s.description,
-            COALESCE(NULLIF(s."transactionDate",'')::timestamptz,NOW()),${actor.user_id},s."legacyId",s."professionCategory",COALESCE(s."extraData",'{}'::jsonb)
-          FROM mapped s WHERE s."transactionType" IN ('income','expense') AND s.amount>=0 AND s.currency IN ('USD','SYP')
-          ON CONFLICT (organization_id,legacy_id) WHERE legacy_id IS NOT NULL DO UPDATE SET
-            workshop_id=EXCLUDED.workshop_id,cashbox_id=EXCLUDED.cashbox_id,category_id=EXCLUDED.category_id,
-            transaction_type=EXCLUDED.transaction_type,amount=EXCLUDED.amount,currency=EXCLUDED.currency,
-            description=EXCLUDED.description,transaction_date=EXCLUDED.transaction_date,
-            profession_category=EXCLUDED.profession_category,extra_data=EXCLUDED.extra_data`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(data.transfers)}::jsonb) AS x(
-            "legacyId" text,"workshopLegacyId" text,"fromCashboxLegacyId" text,"toCashboxLegacyId" text,
-            "amountOut" numeric,"amountIn" numeric,currency text,description text,"transferDate" text,"extraData" jsonb)), mapped AS (
-            SELECT s.*,w.id AS workshop_id,srcbox.id AS from_id,dstbox.id AS to_id
-            FROM src s JOIN workshops w ON w.organization_id=${organizationId} AND w.legacy_id=s."workshopLegacyId"
-            JOIN cashboxes srcbox ON srcbox.organization_id=${organizationId} AND srcbox.workshop_id=w.id AND srcbox.currency=s.currency
-            JOIN cashboxes dstbox ON dstbox.organization_id=${organizationId} AND dstbox.workshop_id=w.id AND dstbox.currency=split_part(s."toCashboxLegacyId",':',2)
-          )
-          INSERT INTO cash_transfers (organization_id,from_cashbox_id,to_cashbox_id,amount_out,amount_in,currency,
-            description,transfer_date,created_by,legacy_id,extra_data)
-          SELECT ${organizationId},s.from_id,s.to_id,s."amountOut",s."amountIn",s.currency,s.description,
-            COALESCE(NULLIF(s."transferDate",'')::timestamptz,NOW()),${actor.user_id},s."legacyId",COALESCE(s."extraData",'{}'::jsonb)
-          FROM mapped s WHERE s."amountOut">=0 AND s."amountIn">=0 AND s.currency IN ('USD','SYP')
-          ON CONFLICT (organization_id,legacy_id) WHERE legacy_id IS NOT NULL DO UPDATE SET
-            from_cashbox_id=EXCLUDED.from_cashbox_id,to_cashbox_id=EXCLUDED.to_cashbox_id,
-            amount_out=EXCLUDED.amount_out,amount_in=EXCLUDED.amount_in,currency=EXCLUDED.currency,
-            description=EXCLUDED.description,transfer_date=EXCLUDED.transfer_date,extra_data=EXCLUDED.extra_data`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(data.ledgers)}::jsonb) AS x(
-            "legacyId" text,"workshopLegacyId" text,scope text,"teacherName" text,phone text,"extraData" jsonb))
-          INSERT INTO profession_ledgers (organization_id,workshop_id,legacy_id,teacher_name,phone,ledger_scope,extra_data)
-          SELECT ${organizationId},w.id,s."legacyId",s."teacherName",s.phone,
-            CASE WHEN s.scope='external' THEN 'external' ELSE 'workshop' END,COALESCE(s."extraData",'{}'::jsonb)
-          FROM src s LEFT JOIN workshops w ON w.organization_id=${organizationId} AND w.legacy_id=s."workshopLegacyId"
-          WHERE s.scope='external' OR w.id IS NOT NULL ON CONFLICT DO NOTHING`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(data.ledgerItems)}::jsonb) AS x(
-            "legacyId" text,"ledgerLegacyId" text,"itemName" text,unit text,quantity numeric,"unitPrice" numeric,
-            currency text,notes text,"itemDate" text,original jsonb))
-          INSERT INTO profession_ledger_items (organization_id,ledger_id,legacy_id,item_name,unit,quantity,unit_price,currency,notes,item_date,extra_data)
-          SELECT ${organizationId},l.id,s."legacyId",s."itemName",s.unit,s.quantity,s."unitPrice",s.currency,s.notes,
-            COALESCE(NULLIF(s."itemDate",'')::timestamptz,NOW()),COALESCE(s.original,'{}'::jsonb)
-          FROM src s JOIN profession_ledgers l ON l.organization_id=${organizationId} AND l.legacy_id=s."ledgerLegacyId"
-          WHERE s.currency IN ('USD','SYP') ON CONFLICT DO NOTHING`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(data.ledgerPayments)}::jsonb) AS x(
-            "legacyId" text,"ledgerLegacyId" text,amount numeric,currency text,"exchangeRate" numeric,notes text,"paymentDate" text,original jsonb))
-          INSERT INTO profession_ledger_payments (organization_id,ledger_id,legacy_id,amount,currency,exchange_rate,notes,payment_date,extra_data)
-          SELECT ${organizationId},l.id,s."legacyId",s.amount,s.currency,s."exchangeRate",s.notes,
-            COALESCE(NULLIF(s."paymentDate",'')::timestamptz,NOW()),COALESCE(s.original,'{}'::jsonb)
-          FROM src s JOIN profession_ledgers l ON l.organization_id=${organizationId} AND l.legacy_id=s."ledgerLegacyId"
-          WHERE s.amount>0 AND s.currency IN ('USD','SYP') ON CONFLICT DO NOTHING`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(data.subaccounts)}::jsonb) AS x(
-            "loginName" text,"displayName" text,phone text,role text,"allowedWorkshopLegacyIds" jsonb,
-            "filesWorkshopLegacyIds" jsonb,permissions jsonb,"passwordResetRequired" boolean)), created AS (
-            INSERT INTO app_users (email,login_name,password_hash,display_name,phone)
-            SELECT NULL,s."loginName",crypt(gen_random_uuid()::text,gen_salt('bf',12)),COALESCE(s."displayName",s."loginName"),s.phone
-            FROM src s ON CONFLICT (lower(login_name)) WHERE login_name IS NOT NULL DO NOTHING
-            RETURNING id,login_name
-          ), mapped AS (
-            SELECT s.*,COALESCE(c.id,u.id) AS user_id,
-              COALESCE((SELECT jsonb_agg(w.id::text) FROM workshops w WHERE w.organization_id=${organizationId}
-                AND w.legacy_id IN (SELECT jsonb_array_elements_text(s."allowedWorkshopLegacyIds"))), '[]'::jsonb) AS allowed_ids,
-              COALESCE((SELECT jsonb_agg(w.id::text) FROM workshops w WHERE w.organization_id=${organizationId}
-                AND w.legacy_id IN (SELECT jsonb_array_elements_text(s."filesWorkshopLegacyIds"))), '[]'::jsonb) AS file_ids
-            FROM src s
-            LEFT JOIN created c ON lower(c.login_name)=lower(s."loginName")
-            LEFT JOIN app_users u ON lower(u.login_name)=lower(s."loginName")
-          )
-          INSERT INTO organization_members (organization_id,user_id,role,legacy_user_id,allowed_workshops,permissions,member_status)
-          SELECT ${organizationId},s.user_id,CASE WHEN s.role='manager' THEN 'manager' ELSE 'user' END,s."loginName",s.allowed_ids,
-            COALESCE(s.permissions,'{}'::jsonb) || jsonb_build_object('filesWorkshops',s.file_ids),'active'
-          FROM mapped s ON CONFLICT (organization_id,user_id) DO UPDATE SET
-            role=EXCLUDED.role,legacy_user_id=EXCLUDED.legacy_user_id,allowed_workshops=EXCLUDED.allowed_workshops,
-            permissions=EXCLUDED.permissions,member_status='active'`,
-        sql`INSERT INTO organization_settings (organization_id,settings)
-          VALUES (${organizationId},${JSON.stringify(settings)}::jsonb)
-          ON CONFLICT (organization_id) DO UPDATE SET settings=EXCLUDED.settings,updated_at=NOW()`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(docs)}::jsonb) AS x(
-            "collectionName" text,"documentId" text,fields jsonb))
-          INSERT INTO legacy_cloud_documents (organization_id,collection_name,document_id,fields,created_by,updated_by)
-          SELECT ${organizationId},s."collectionName",s."documentId",s.fields,${actor.user_id},${actor.user_id} FROM src s
-          ON CONFLICT (organization_id,collection_name,document_id) DO UPDATE SET
-            fields=EXCLUDED.fields,updated_by=EXCLUDED.updated_by,updated_at=NOW()`,
-        sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(deletedSnapshots)}::jsonb) AS x(
-            "legacyId" text,snapshot jsonb,"deletedAt" text))
-          INSERT INTO trash_records (organization_id,entity_type,entity_id,legacy_id,snapshot,deleted_by,deleted_at,purge_after)
-          SELECT ${organizationId},'workshop',w.id,w.legacy_id,s.snapshot,${actor.user_id},
-            COALESCE(NULLIF(s."deletedAt",'')::timestamptz,w.deleted_at,NOW()),
-            COALESCE(NULLIF(s."deletedAt",'')::timestamptz,w.deleted_at,NOW()) + INTERVAL '30 days'
-          FROM src s JOIN workshops w ON w.organization_id=${organizationId} AND w.legacy_id=s."legacyId"
-          WHERE NOT EXISTS (SELECT 1 FROM trash_records t WHERE t.organization_id=${organizationId} AND t.entity_type='workshop' AND t.legacy_id=w.legacy_id)`,
-        sql`INSERT INTO audit_logs (organization_id,user_id,action,table_name,record_id,details,legacy_id,legacy_payload)
-          SELECT ${organizationId},${actor.user_id},'legacy_imported','organizations',${organizationId},
-            ${JSON.stringify(summary)}::jsonb,'legacy_import',${JSON.stringify(settings.auditLog || [])}::jsonb
-          WHERE NOT EXISTS (SELECT 1 FROM audit_logs WHERE organization_id=${organizationId} AND legacy_id='legacy_import')`,
-        sql`INSERT INTO legacy_import_runs (organization_id,source_digest,imported_by,summary)
-          VALUES (${organizationId},${data.sourceDigest},${actor.user_id},${JSON.stringify(summary)}::jsonb)`,
-      ];
-      await sql.transaction(queries);
-      return json(request, env, { status:"imported", summary }, 201);
-    } catch (error) {
-      console.error("LEGACY_IMPORT_FAILED", { name:error?.name || "Error", code:error?.code || error?.cause?.code || "NO_CODE" });
-      if (error?.code === "23505" || error?.cause?.code === "23505") return json(request, env, { error:"Import identity conflict; check owner email and subaccount login names." }, 409);
-      return json(request, env, { error:"Legacy import failed. No partial transaction was committed." }, 503);
-    }
-  }
-
-
-  if (request.method === "POST" && path === "/api/drive") {
-    const token = bearer(request);
-    if (!token) return json(request, env, { error:"Authentication required" }, 401);
-    const organizationId = request.headers.get("x-organization-id") || "";
-    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (!uuidPattern.test(organizationId)) return json(request, env, { error:"Invalid organizationId" }, 400);
-    if (!env.DRIVE_BRIDGE_URL || !env.DRIVE_BRIDGE_SECRET) return json(request, env, { error:"Drive bridge is not configured" }, 503);
-    try {
-      const tokenHash = await sha256(token);
-      const actorRows = await sql`SELECT s.user_id,om.id AS member_id,om.role,om.allowed_workshops,om.permissions
-        FROM user_sessions s JOIN app_users u ON u.id=s.user_id
-        JOIN organization_members om ON om.user_id=u.id AND om.organization_id=${organizationId}
-        JOIN organizations o ON o.id=om.organization_id
-        WHERE s.token_hash=${tokenHash} AND s.expires_at>NOW() AND s.revoked_at IS NULL
-          AND u.disabled_at IS NULL AND om.member_status='active' AND o.deleted_at IS NULL LIMIT 1`;
-      const actor = actorRows[0];
-      if (!actor) return json(request, env, { error:"Organization access denied" }, 403);
-      const owner = actor.role === 'owner', manager = actor.role === 'manager';
-      const fullScope = owner || (manager && (!Array.isArray(actor.allowed_workshops) || actor.allowed_workshops.length === 0));
-      const allowedIds = new Set(Array.isArray(actor.allowed_workshops) ? actor.allowed_workshops.map(String) : []);
-      const permissions = actor.permissions || {};
-      const hasWorkshop = async legacyId => {
-        const rows = await sql`SELECT id,legacy_id,name,deleted_at FROM workshops WHERE organization_id=${organizationId}
-          AND (legacy_id=${String(legacyId)} OR id::text=${String(legacyId)}) LIMIT 1`;
-        const ws = rows[0]; return ws && (fullScope || allowedIds.has(String(ws.id))) ? ws : null;
-      };
-      const hasFilesWorkshop = async legacyId => {
-        const ws = await hasWorkshop(legacyId); if (!ws) return null;
-        if (owner || manager || !Array.isArray(permissions.filesWorkshops)) return ws;
-        return permissions.filesWorkshops.map(String).includes(String(ws.id)) ? ws : null;
-      };
-      const can = action => owner || manager || (action === 'upload' ? permissions.filesUpload === true :
-        action === 'download' ? permissions.filesView === true && permissions.filesDownload === true :
-        action === 'delete' ? permissions.filesDelete === true : false);
-      const callDriveRaw = async (action, payload = {}) => {
-        const response = await fetch(env.DRIVE_BRIDGE_URL, {
-          method:'POST', headers:{'content-type':'application/json'},
-          body:JSON.stringify({ ...payload, a:action, bridgeSecret:env.DRIVE_BRIDGE_SECRET }),
-        });
-        const raw = await response.text();
-        let result; try { result = JSON.parse(raw); } catch { throw new Error('Drive gateway returned an unreadable response'); }
-        if (!response.ok || !result?.ok) throw new Error(result?.err || `Drive gateway error ${response.status}`);
-        return result;
-      };
-      const callDrive = async (action, payload = {}) => {
-        if (!['ping','chunk'].includes(action)) {
-          const health = await callDriveRaw('ping');
-          if (health.version !== '2.0.0') throw new Error('Drive bridge is missing or outdated. Deploy the current Code-Neon.gs first.');
-        }
-        return callDriveRaw(action,payload);
-      };
-      let cachedIndexes = null;
-      const findDriveFile = async driveId => {
-        const existing = await sql`SELECT r.id,r.workshop_id,r.folder_name,r.drive_file_id,r.file_name,r.mime_type,r.size_bytes,w.legacy_id,w.name AS workshop_name,w.deleted_at
-          FROM drive_file_registry r JOIN workshops w ON w.id=r.workshop_id
-          WHERE r.organization_id=${organizationId} AND r.drive_file_id=${driveId} AND r.deleted_at IS NULL LIMIT 1`;
-        if (existing.length) return existing[0];
-        if (!cachedIndexes) cachedIndexes = await sql`SELECT document_id,fields FROM legacy_cloud_documents
-          WHERE organization_id=${organizationId} AND collection_name='workshops_files_store' AND document_id LIKE 'idx_%'`;
-        for (const row of cachedIndexes) {
-          const wsId = row.fields?.wsId?.stringValue || row.document_id.slice(4);
-          const ws = await hasFilesWorkshop(wsId); if (!ws) continue;
-          const payload = (() => { try { return JSON.parse(row.fields?.payload?.stringValue || '{}'); } catch { return {}; } })();
-          for (const category of payload.cats || []) for (const file of category.files || []) {
-            if (file.store !== 'drive' || String(file.driveId) !== String(driveId)) continue;
-            const verified = await callDrive('has',{items:[{id:driveId,ws:ws.name}]});
-            if (verified.map?.[driveId] !== true) continue;
-            await sql`INSERT INTO drive_file_registry
-              (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
-              VALUES (${organizationId},${ws.id},${ws.name},${driveId},${String(file.name || 'file')},${String(file.mime || 'application/octet-stream')},${Number(file.size) || 0},${actor.user_id})
-              ON CONFLICT (organization_id,drive_file_id) DO NOTHING`;
-            const registered = await sql`SELECT r.id,r.workshop_id,r.folder_name,r.drive_file_id,r.file_name,r.mime_type,r.size_bytes,w.legacy_id,w.name AS workshop_name,w.deleted_at
-              FROM drive_file_registry r JOIN workshops w ON w.id=r.workshop_id
-              WHERE r.organization_id=${organizationId} AND r.drive_file_id=${driveId} AND r.deleted_at IS NULL LIMIT 1`;
-            if (registered.length && String(registered[0].workshop_id) === String(ws.id)) return registered[0];
-          }
-        }
-        return null;
-      };
-      let body; try { body = await request.json(); } catch { return json(request, env, { error:"Invalid JSON" }, 400); }
-      const action = String(body.action || '');
-      if (action === 'ping') {
-        if (!(owner || manager || permissions.filesView === true || permissions.filesUpload === true || permissions.filesDownload === true || permissions.filesDelete === true))
-          return json(request, env, { error:"Files access permission denied" }, 403);
-        const result = await callDrive('ping');
-        if (result.ok !== true || result.version !== '2.0.0')
-          return json(request, env, { error:'Drive bridge is missing or outdated. Deploy the current Code-Neon.gs first.' }, 503);
-        return json(request, env, result);
-      }
-      if (action === 'init') {
-        if (!can('upload')) return json(request, env, { error:"File upload permission denied" }, 403);
-        const ws = await hasFilesWorkshop(body.wsId);
-        if (!ws || ws.deleted_at) return json(request, env, { error:"Files access denied for this workshop" }, 403);
-        const size = Number(body.size);
-        if (!Number.isSafeInteger(size) || size < 0 || size > 500 * 1024 * 1024) return json(request, env, { error:"Invalid file size" }, 400);
-        const result = await callDrive('init',{ws:ws.name,name:String(body.name || 'file').slice(0,180),mime:String(body.mime || 'application/octet-stream').slice(0,120),size});
-        if (result.done && result.id) {
-          await sql`INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
-            VALUES (${organizationId},${ws.id},${ws.name},${result.id},${String(result.name || body.name || 'file')},${String(result.mime || body.mime || 'application/octet-stream')},${size},${actor.user_id})
-            ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`;
-          return json(request, env, {ok:true,done:true,id:result.id});
-        }
-        if (!result.session) return json(request, env, { error:"Drive did not create an upload session" }, 502);
-        const sessions = await sql`INSERT INTO drive_upload_sessions
-          (organization_id,user_id,workshop_id,folder_name,session_url,file_name,mime_type,expected_size)
-          VALUES (${organizationId},${actor.user_id},${ws.id},${ws.name},${result.session},${String(body.name || 'file').slice(0,180)},
-            ${String(body.mime || 'application/octet-stream').slice(0,120)},${size}) RETURNING id`;
-        return json(request, env, {ok:true,done:false,sessionId:sessions[0].id});
-      }
-      if (action === 'chunk') {
-        if (!can('upload')) return json(request, env, { error:"File upload permission denied" }, 403);
-        const sessionId = String(body.sessionId || '');
-        if (!uuidPattern.test(sessionId)) return json(request, env, { error:"Invalid upload session" }, 400);
-        const sessions = await sql`SELECT s.id,s.session_url,s.workshop_id,s.folder_name,s.expected_size,s.uploaded_bytes,s.file_name,s.mime_type,w.legacy_id,w.name AS workshop_name
-          FROM drive_upload_sessions s JOIN workshops w ON w.id=s.workshop_id
-          WHERE s.id=${sessionId} AND s.organization_id=${organizationId} AND s.user_id=${actor.user_id}
-            AND s.expires_at>NOW() AND s.completed_at IS NULL LIMIT 1`;
-        const session = sessions[0];
-        const sessionWorkshop = session ? await hasFilesWorkshop(session.legacy_id) : null;
-        if (!session || !sessionWorkshop || sessionWorkshop.deleted_at) return json(request, env, { error:"Upload session expired or not permitted" }, 403);
-        const start = Number(body.start), size = Number(body.size), data = String(body.data || '');
-        if (!Number.isSafeInteger(start) || start < 0 || size !== Number(session.expected_size) || !data || data.length > 1400000 || !/^[A-Za-z0-9+/=]+$/.test(data))
-          return json(request, env, { error:"Invalid upload chunk" }, 400);
-        const byteCount = Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
-        if (byteCount < 1 || byteCount > 1024*1024 || start + byteCount > size ||
-            (start !== Number(session.uploaded_bytes) && start + byteCount !== Number(session.uploaded_bytes)))
-          return json(request, env, { error:"Upload chunk range is out of sequence" }, 409);
-        const result = await callDrive('chunk',{session:session.session_url,start,size,mime:session.mime_type,data});
-        if (result.done && result.id) {
-          await sql.transaction([
-            sql`UPDATE drive_upload_sessions SET uploaded_bytes=${size},completed_at=NOW(),drive_file_id=${result.id}
-              WHERE id=${session.id} AND organization_id=${organizationId}`,
-            sql`INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
-              VALUES (${organizationId},${session.workshop_id},${session.folder_name},${result.id},${session.file_name},${session.mime_type},${size},${actor.user_id})
-              ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`,
-          ]);
-        } else {
-          await sql`UPDATE drive_upload_sessions SET uploaded_bytes=GREATEST(uploaded_bytes,${start + byteCount})
-            WHERE id=${session.id} AND organization_id=${organizationId}`;
-        }
-        return json(request, env, {ok:true,done:result.done===true,id:result.id || null});
-      }
-      if (action === 'read') {
-        if (!can('download')) return json(request, env, { error:"File download permission denied" }, 403);
-        const file = await findDriveFile(String(body.id || ''));
-        if (!file || !(await hasFilesWorkshop(file.legacy_id))) return json(request, env, { error:"File not found or not permitted" }, 404);
-        const start = Number(body.start) || 0, len = Math.min(1024*1024,Math.max(1,Number(body.len)||1024*1024));
-        if (!Number.isSafeInteger(start) || start < 0) return json(request, env, { error:"Invalid read range" }, 400);
-        return json(request, env, await callDrive('read',{id:file.drive_file_id,ws:file.folder_name || file.workshop_name,start,len}));
-      }
-      if (action === 'has') {
-        if (!can('download')) return json(request, env, { error:"File access permission denied" }, 403);
-        const ids = Array.isArray(body.ids) ? [...new Set(body.ids.slice(0,100).map(String))] : [];
-        if (!ids.length) return json(request, env, {ok:true,map:{}});
-        const [registry,workshops] = await Promise.all([
-          sql`SELECT r.id,r.workshop_id,r.folder_name,r.drive_file_id,r.file_name,r.mime_type,r.size_bytes,r.deleted_at,
-              w.legacy_id,w.name AS workshop_name
-            FROM drive_file_registry r JOIN workshops w ON w.id=r.workshop_id
-            WHERE r.organization_id=${organizationId} AND r.drive_file_id=ANY(${ids})`,
-          sql`SELECT id,legacy_id,name FROM workshops WHERE organization_id=${organizationId}`,
-        ]);
-        const workshopMap = new Map(workshops.map(w => [String(w.legacy_id),w]));
-        const fileWorkshopScope = Array.isArray(permissions.filesWorkshops) && !owner && !manager
-          ? new Set(permissions.filesWorkshops.map(String)) : null;
-        const canAccessWorkshop = (legacyId) => {
-          const ws = workshopMap.get(String(legacyId));
-          if (!ws || (!fullScope && !allowedIds.has(String(ws.id))) ||
-              (fileWorkshopScope && !fileWorkshopScope.has(String(ws.id)))) return null;
-          return ws;
-        };
-        const candidates = new Map();
-        for (const file of registry) {
-          if (file.deleted_at) continue;
-          const ws = canAccessWorkshop(file.legacy_id);
-          if (ws) candidates.set(file.drive_file_id,{id:file.drive_file_id,ws:file.folder_name || ws.name,workshopId:ws.id,folderName:file.folder_name || ws.name,fileName:file.file_name,mimeType:file.mime_type,sizeBytes:Number(file.size_bytes)||0});
-        }
-        const registryIds = new Set(registry.map(r => r.drive_file_id));
-        const missing = ids.filter(id => !registryIds.has(id) && !candidates.has(id));
-        const missingSet = new Set(missing);
-        if (missing.length) {
-          const indexes = await sql`SELECT document_id,fields FROM legacy_cloud_documents WHERE organization_id=${organizationId}
-              AND collection_name='workshops_files_store' AND document_id LIKE 'idx_%'`;
-          for (const row of indexes) {
-            const wsId = String(row.fields?.wsId?.stringValue || row.document_id.slice(4));
-            const ws = canAccessWorkshop(wsId);
-            if (!ws) continue;
-            let payload = {}; try { payload = JSON.parse(row.fields?.payload?.stringValue || '{}'); } catch {}
-            for (const category of payload.cats || []) for (const file of category.files || []) {
-              const id = String(file.driveId || '');
-              if (!id || file.store !== 'drive' || !missingSet.has(id) || candidates.has(id)) continue;
-              candidates.set(id,{id,ws:ws.name,workshopId:ws.id,folderName:ws.name,fileName:String(file.name||'file'),mimeType:String(file.mime||'application/octet-stream'),sizeBytes:Number(file.size)||0});
-            }
-          }
-        }
-        const items = [...candidates.values()].map(x => ({id:x.id,ws:x.folderName || x.ws}));
-        const result = items.length ? await callDrive('has',{items}) : {map:{}};
-        const map = {}; for (const id of ids) map[id] = result.map?.[id] === true;
-        const newlyVerified = [...candidates.values()].filter(x => result.map?.[x.id] === true && !registryIds.has(x.id));
-        if (newlyVerified.length) await sql`WITH src AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(newlyVerified)}::jsonb) AS x(
-            id text,ws text,"workshopId" uuid,"folderName" text,"fileName" text,"mimeType" text,"sizeBytes" bigint))
-          INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
-          SELECT ${organizationId},s."workshopId",s."folderName",s.id,s."fileName",s."mimeType",s."sizeBytes",${actor.user_id} FROM src s
-          ON CONFLICT (organization_id,drive_file_id) DO NOTHING`;
-        return json(request, env, {ok:true,map});
-      }
-      if (action === 'del') {
-        if (!can('delete')) return json(request, env, { error:"File delete permission denied" }, 403);
-        const driveId = String(body.id || '');
-        const file = await findDriveFile(driveId);
-        if (file) {
-          if (body.wsId && String(body.wsId) !== String(file.legacy_id)) return json(request, env, { error:"File workshop mismatch" }, 403);
-          if (!(await hasFilesWorkshop(file.legacy_id))) return json(request, env, { error:"File not found or not permitted" }, 404);
-          const deleted = await callDrive('del',{id:file.drive_file_id,ws:file.folder_name || file.workshop_name});
-          if (deleted.ok !== true) return json(request, env, { error:deleted.err || 'Drive could not verify the workshop folder before deletion' }, 502);
-          await sql`UPDATE drive_file_registry SET deleted_at=NOW() WHERE organization_id=${organizationId} AND drive_file_id=${file.drive_file_id}`;
-          return json(request, env, {ok:true});
-        }
-        const legacyWs = await hasFilesWorkshop(body.wsId);
-        if (!legacyWs) return json(request, env, { error:"File not found or not permitted" }, 404);
-        const verified = await callDrive('has',{items:[{id:driveId,ws:legacyWs.name}]});
-        if (verified.map?.[driveId] !== true) return json(request, env, { error:"File not found or not permitted" }, 404);
-        const deleted = await callDrive('del',{id:driveId,ws:legacyWs.name});
-        if (deleted.ok !== true) return json(request, env, { error:deleted.err || 'Drive could not verify the workshop folder before deletion' }, 502);
-        return json(request, env, {ok:true});
-      }
-      if (action === 'copy') {
-        if (!can('download') || !can('upload')) return json(request, env, { error:"File copy permission denied" }, 403);
-        const source = await findDriveFile(String(body.id || ''));
-        const target = await hasFilesWorkshop(body.targetWsId);
-        const sourceWorkshop = source ? await hasFilesWorkshop(source.legacy_id) : null;
-        if (!source || !sourceWorkshop || !target || target.deleted_at) return json(request, env, { error:"File copy scope denied" }, 403);
-        const result = await callDrive('copy',{id:source.drive_file_id,wsSource:source.folder_name || source.workshop_name,wsTarget:target.name});
-        await sql`INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
-          VALUES (${organizationId},${target.id},${target.name},${result.id},${String(result.name || source.file_name)},${String(result.mime || source.mime_type)},${Number(result.size) || source.size_bytes},${actor.user_id})
-          ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`;
-        return json(request, env, {ok:true,id:result.id});
-      }
-      return json(request, env, { error:"Unsupported Drive action" }, 400);
-    } catch (error) {
-      console.error("DRIVE_BRIDGE_FAILED", { name:error?.name || "Error", code:error?.code || error?.cause?.code || "NO_CODE" });
-      return json(request, env, { error:error?.message || "Drive gateway failed" }, 502);
-    }
+    return json(request, env, { error: "Legacy import is permanently disabled" }, 410);
   }
 
   // Firestore REST compatibility bridge. Documents are tenant-scoped and every read/write
@@ -1188,12 +726,13 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         if (typeof raw !== "string") return null;
         try { return JSON.parse(raw); } catch { return null; }
       };
-      const makeDocument = (collection, id, fields) => ({
+      const makeDocument = (collection, id, fields, updatedAt = null) => ({
         name: `projects/warshat/databases/(default)/documents/${collection}/${id}`,
         fields: fields || {},
+        ...(updatedAt !== null && updatedAt !== undefined ? { updateTime: String(updatedAt) } : {}),
       });
       const loadDocument = async (collection, id) => {
-        const rows = await sql`SELECT fields,updated_at FROM legacy_cloud_documents
+        const rows = await sql`SELECT fields,revision FROM legacy_cloud_documents
           WHERE organization_id=${organizationId} AND collection_name=${collection} AND document_id=${id} LIMIT 1`;
         return rows[0] || null;
       };
@@ -1396,14 +935,14 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         const token = url.searchParams.get('pageToken') || '0';
         const offset = /^\d{1,12}$/.test(token) ? Number(token) : NaN;
         if (!Number.isSafeInteger(offset) || offset < 0) return json(request, env, { error: 'Invalid page token' }, 400);
-        const rows = await sql`SELECT document_id,fields FROM legacy_cloud_documents
+        const rows = await sql`SELECT document_id,fields,revision FROM legacy_cloud_documents
           WHERE organization_id=${organizationId} AND collection_name=${collection}
           ORDER BY document_id LIMIT ${pageSize + 1} OFFSET ${offset}`;
         const hasMore = rows.length > pageSize;
         const documents = [];
         for (const row of rows.slice(0, pageSize)) if (await canReadDocument(collection,row.document_id,row.fields)) {
           const fields = await firestoreFields(collection,row.document_id,row.fields);
-          documents.push(makeDocument(collection,row.document_id,fields));
+          documents.push(makeDocument(collection,row.document_id,fields,row.revision));
         }
         return json(request, env, { documents, nextPageToken: hasMore ? String(offset + pageSize) : null });
       }
@@ -1412,9 +951,27 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
       if (request.method === 'GET') {
         if (!existing || !(await canReadDocument(collection,documentId,existing.fields))) return json(request, env, { error: 'Document not found' }, 404);
         const fields = await firestoreFields(collection,documentId,existing.fields);
-        return json(request, env, makeDocument(collection,documentId,fields));
+        return json(request, env, makeDocument(collection,documentId,fields,existing.revision));
       }
       if (request.method === 'PATCH') {
+        const expectedUpdateTime = request.headers.get('if-match');
+        const expectAbsent = request.headers.get('if-none-match') === '*';
+        if (collection === 'workshops_accounting_sync') {
+          if ((expectedUpdateTime ? 1 : 0) + (expectAbsent ? 1 : 0) !== 1)
+            return json(request, env, { error: 'A document version precondition is required' }, 428);
+          if (expectedUpdateTime && !/^\d{1,18}$/.test(expectedUpdateTime))
+            return json(request, env, { error: 'Invalid document version' }, 400);
+        }
+        const saveVersionedDocument = async nextFields => {
+          if (expectedUpdateTime) return sql`UPDATE legacy_cloud_documents SET fields=${JSON.stringify(nextFields)}::jsonb,
+              updated_by=${actor.user_id},updated_at=NOW(),revision=revision+1
+            WHERE organization_id=${organizationId} AND collection_name=${collection} AND document_id=${documentId}
+              AND revision=${expectedUpdateTime}::bigint RETURNING fields,revision`;
+          return sql`INSERT INTO legacy_cloud_documents
+              (organization_id,collection_name,document_id,fields,created_by,updated_by,updated_at)
+            VALUES (${organizationId},${collection},${documentId},${JSON.stringify(nextFields)}::jsonb,${actor.user_id},${actor.user_id},NOW())
+            ON CONFLICT (organization_id,collection_name,document_id) DO NOTHING RETURNING fields,revision`;
+        };
         let body; try { body = await request.json(); } catch { return json(request, env, { error: 'Invalid JSON' }, 400); }
         let fields = body?.fields;
         if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return json(request, env, { error: 'Invalid Firestore fields' }, 400);
@@ -1429,6 +986,7 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
             return json(request, env, { error: 'Invalid workshop fields' }, 400);
           const known = await sql`SELECT id,deleted_at FROM workshops WHERE organization_id=${organizationId} AND legacy_id=${legacyId} LIMIT 1`;
           if (!known.length) {
+            if (!expectAbsent) return json(request, env, { error: 'Workshop creation requires a new-document precondition' }, 409);
             if (!(owner || (manager && fullWorkshopScope) || permissions.addWs === true))
               return json(request, env, { error: 'Workshop creation is not permitted' }, 403);
             if (!owner && !manager && (payload.transactions || []).length && permissions.addEditTx !== true)
@@ -1473,10 +1031,7 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
               VALUES (${organizationId},${newWorkshopBootstrap.legacyId},${String(p.name || 'ورشة جديدة')},${String(p.description || '')},
                 ${p.active !== false},${mode},${Number.isFinite(Number(p.order)) ? Number(p.order) : 0},
                 ${p.companyName || null},${p.engineerName || null},${p.workshopNumber || null})
-              ON CONFLICT (organization_id,legacy_id) WHERE legacy_id IS NOT NULL DO UPDATE SET
-                name=EXCLUDED.name,description=EXCLUDED.description,is_active=EXCLUDED.is_active,currency_mode=EXCLUDED.currency_mode,
-                sort_order=EXCLUDED.sort_order,company_name=EXCLUDED.company_name,engineer_name=EXCLUDED.engineer_name,
-                workshop_number=EXCLUDED.workshop_number
+              ON CONFLICT (organization_id,legacy_id) WHERE legacy_id IS NOT NULL DO NOTHING
               RETURNING id
             ), boxes AS (
               INSERT INTO cashboxes (organization_id,workshop_id,currency)
@@ -1492,39 +1047,59 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
               INSERT INTO legacy_cloud_documents (organization_id,collection_name,document_id,fields,created_by,updated_by,updated_at)
               SELECT ${organizationId},${collection},${documentId},${JSON.stringify(fields)}::jsonb,${actor.user_id},${actor.user_id},NOW()
               FROM inserted
-              ON CONFLICT (organization_id,collection_name,document_id) DO UPDATE
-              SET fields=EXCLUDED.fields,updated_by=EXCLUDED.updated_by,updated_at=NOW()
-              RETURNING fields
-            ) SELECT saved.fields,inserted.id AS workshop_id FROM saved CROSS JOIN inserted`;
+              ON CONFLICT (organization_id,collection_name,document_id) DO NOTHING
+              RETURNING fields,revision
+            ) SELECT saved.fields,saved.revision,inserted.id AS workshop_id FROM saved CROSS JOIN inserted`;
+          if (!saved.length) return json(request, env, { error: 'Document changed by another user; reload before saving' }, 409);
           if (!owner && !manager && saved[0]?.workshop_id) allowedIds.add(String(saved[0].workshop_id));
         } else if (collection === 'workshops_accounting_sync' && documentId.startsWith('ws_doc_')) {
           const p = parsePayload(fields) || {};
-          saved = await sql`WITH saved AS (
-              INSERT INTO legacy_cloud_documents (organization_id,collection_name,document_id,fields,created_by,updated_by,updated_at)
-              VALUES (${organizationId},${collection},${documentId},${JSON.stringify(fields)}::jsonb,${actor.user_id},${actor.user_id},NOW())
-              ON CONFLICT (organization_id,collection_name,document_id) DO UPDATE
-              SET fields=EXCLUDED.fields,updated_by=EXCLUDED.updated_by,updated_at=NOW()
-              RETURNING fields
-            ), updated AS (
-              UPDATE workshops SET name=${String(p.name || 'ورشة')},description=${String(p.description || '')},
-                is_active=${p.active !== false},currency_mode=${['USD','SYP','DUAL'].includes(p.currencyMode) ? p.currencyMode : 'DUAL'},
-                sort_order=${Number.isFinite(Number(p.order)) ? Number(p.order) : 0},company_name=${p.companyName || null},
-                engineer_name=${p.engineerName || null},workshop_number=${p.workshopNumber || null},deleted_at=NULL,updated_at=NOW()
-              WHERE organization_id=${organizationId} AND legacy_id=${documentId.slice('ws_doc_'.length)} RETURNING id
-            ) SELECT saved.fields FROM saved`;
+          saved = await saveVersionedDocument(fields);
+          if (saved.length) await sql`UPDATE workshops SET name=${String(p.name || 'ورشة')},description=${String(p.description || '')},
+              is_active=${p.active !== false},currency_mode=${['USD','SYP','DUAL'].includes(p.currencyMode) ? p.currencyMode : 'DUAL'},
+              sort_order=${Number.isFinite(Number(p.order)) ? Number(p.order) : 0},company_name=${p.companyName || null},
+              engineer_name=${p.engineerName || null},workshop_number=${p.workshopNumber || null},deleted_at=NULL,updated_at=NOW()
+            WHERE organization_id=${organizationId} AND legacy_id=${documentId.slice('ws_doc_'.length)}`;
+        } else if (collection === 'workshops_accounting_sync') {
+          saved = await saveVersionedDocument(fields);
         } else {
           saved = await sql`INSERT INTO legacy_cloud_documents
             (organization_id,collection_name,document_id,fields,created_by,updated_by,updated_at)
             VALUES (${organizationId},${collection},${documentId},${JSON.stringify(fields)}::jsonb,${actor.user_id},${actor.user_id},NOW())
             ON CONFLICT (organization_id,collection_name,document_id) DO UPDATE
-            SET fields=EXCLUDED.fields,updated_by=EXCLUDED.updated_by,updated_at=NOW()
-            RETURNING fields`;
+            SET fields=EXCLUDED.fields,updated_by=EXCLUDED.updated_by,updated_at=NOW(),
+                revision=legacy_cloud_documents.revision+1
+            RETURNING fields,revision`;
         }
+        if (!saved.length) return json(request, env, { error: 'Document changed by another user; reload before saving' }, 409);
         const outputFields = await firestoreFields(collection,documentId,saved[0].fields);
-        return json(request, env, makeDocument(collection,documentId,outputFields));
+        return json(request, env, makeDocument(collection,documentId,outputFields,saved[0].revision));
       }
       if (request.method === 'DELETE') {
         if (!existing) return new Response(null,{status:200,headers:cors(request,env)});
+        const expectedUpdateTime = request.headers.get('if-match');
+        const expectAbsent = request.headers.get('if-none-match') === '*';
+        if (collection === 'workshops_accounting_sync') {
+          if (!expectedUpdateTime || expectAbsent) return json(request, env, { error: 'A document version precondition is required' }, 428);
+          if (!/^\d{1,18}$/.test(expectedUpdateTime)) return json(request, env, { error: 'Invalid document version' }, 400);
+          if (!(await canWriteWorkshopDocument(collection,documentId,existing.fields,null,'DELETE')))
+            return json(request, env, { error: 'Permission denied for this document' }, 403);
+          const deleted = documentId.startsWith('ws_doc_')
+            ? await sql`WITH removed AS (
+                DELETE FROM legacy_cloud_documents
+                WHERE organization_id=${organizationId} AND collection_name=${collection} AND document_id=${documentId}
+                  AND revision=${expectedUpdateTime}::bigint RETURNING document_id
+              ), marked AS (
+                UPDATE workshops SET deleted_at=COALESCE(deleted_at,NOW()),updated_at=NOW()
+                WHERE organization_id=${organizationId} AND legacy_id=${documentId.slice('ws_doc_'.length)}
+                  AND EXISTS (SELECT 1 FROM removed) RETURNING id
+              ) SELECT document_id FROM removed`
+            : await sql`DELETE FROM legacy_cloud_documents
+                WHERE organization_id=${organizationId} AND collection_name=${collection} AND document_id=${documentId}
+                  AND revision=${expectedUpdateTime}::bigint RETURNING document_id`;
+          if (!deleted.length) return json(request, env, { error: 'Document changed by another user; reload before deleting' }, 409);
+          return new Response(null,{status:200,headers:cors(request,env)});
+        }
         if (collection === 'workshops_accounting_sync' && documentId === 'cloud_master_v8') return json(request, env, { error: 'Master document cannot be deleted' }, 403);
         if (!(await canWriteWorkshopDocument(collection,documentId,existing.fields,null,'DELETE'))) return json(request, env, { error: 'Permission denied for this document' }, 403);
         if (collection === 'workshops_accounting_sync' && documentId.startsWith('ws_doc_')) {

@@ -2116,6 +2116,10 @@ button:focus-visible, a:focus-visible {
         let neonAuthSession = null; // Kept as a compatibility name; this now contains only non-secret identity metadata.
         const nativeFetch = window.fetch.bind(window);
         window.__warshatNativeFetch = nativeFetch;
+        // Per-document optimistic concurrency tokens returned by the Worker.
+        const cloudDocVersions = new Map();
+        window.__warshatCloudDocVersions = cloudDocVersions;
+        let cloudWriteConflict = false;
 
         async function getNeonClient() {
             if (window.neonClientReady) await window.neonClientReady;
@@ -2124,6 +2128,8 @@ button:focus-visible, a:focus-visible {
         }
 
         async function neonSignIn(identifier, password) {
+            cloudDocVersions.clear();
+            cloudWriteConflict = false;
             const client = await getNeonClient();
             const snapshot = await client.login(identifier, password);
             if (!client.selectedOrganization() && snapshot.organizations && snapshot.organizations.length)
@@ -2148,7 +2154,30 @@ button:focus-visible, a:focus-visible {
                         requestInit.body = await input.clone().text();
                 }
                 const relativePath = url.slice(WORKER_API_BASE.length);
-                return client.fetchRaw(relativePath, requestInit);
+                const method = String(requestInit.method || 'GET').toUpperCase();
+                let versionedDocId = null;
+                if (relativePath.startsWith(`/firestore/v1/projects/warshat/databases/(default)/documents/${FIRESTORE_COLLECTION}/`)) {
+                    const tail = relativePath.split('?')[0].split('/').filter(Boolean);
+                    if (tail.length === 9) versionedDocId = decodeURIComponent(tail[tail.length - 1]);
+                }
+                if (versionedDocId && (method === 'PATCH' || method === 'DELETE')) {
+                    const headers = new Headers(requestInit.headers || {});
+                    const revision = cloudDocVersions.get(versionedDocId);
+                    if (revision) headers.set('If-Match', String(revision));
+                    else headers.set('If-None-Match', '*');
+                    requestInit.headers = headers;
+                }
+                const response = await client.fetchRaw(relativePath, requestInit);
+                if (versionedDocId && response.ok && (method === 'PATCH' || method === 'DELETE')) {
+                    if (method === 'DELETE') cloudDocVersions.delete(versionedDocId);
+                    else {
+                        try {
+                            const savedDocument = await response.clone().json();
+                            if (savedDocument.updateTime !== undefined) cloudDocVersions.set(versionedDocId, String(savedDocument.updateTime));
+                        } catch (e) {}
+                    }
+                }
+                return response;
             }
             return nativeFetch(input, init);
         };
@@ -2777,6 +2806,12 @@ button:focus-visible, a:focus-visible {
                 const data = await res.json();
                 if (!data || !Array.isArray(data.documents)) throw new Error(`استجابة غير صالحة للمجموعة ${collectionName}`);
                 docs.push(...data.documents);
+                if (collectionName === FIRESTORE_COLLECTION) {
+                    for (const doc of data.documents) {
+                        const docId = String(doc?.name || '').split('/').pop();
+                        if (docId && doc.updateTime !== undefined) cloudDocVersions.set(docId, String(doc.updateTime));
+                    }
+                }
                 const next = data.nextPageToken || '';
                 if (next && seenTokens.has(next)) throw new Error(`تكرار رمز الصفحات للمجموعة ${collectionName}`);
                 if (next) seenTokens.add(next);
@@ -2906,7 +2941,11 @@ button:focus-visible, a:focus-visible {
         }
 
         async function fetchFromCloud(isBackgroundPoll = false) {
-            if (isSavingToCloud) return false;
+            if (isSavingToCloud || (cloudWriteConflict && isBackgroundPoll)) return false;
+            if (cloudWriteConflict && !isBackgroundPoll) {
+                showToast('هناك تعارض حفظ. بقيت تعديلاتك الحالية كما هي؛ لا تُعد التحميل قبل حفظ نسخة منها.', '⚠️');
+                return false;
+            }
             try {
                 const probeRes = await fetch(`${FIRESTORE_BASE_URL}?pageSize=1`, { cache: 'no-store' });
                 if (!probeRes.ok) {
@@ -3036,6 +3075,10 @@ button:focus-visible, a:focus-visible {
         }
 
         async function saveToCloud(specificWorkshopIdToSync = null, deletedWorkshopId = null, allowEmptyReset = false) {
+            if (cloudWriteConflict) {
+                showToast('الحفظ متوقف بسبب تعديل أحدث من مستخدم آخر. احتفظ بنسخة من تعديلاتك قبل تحديث الصفحة.', '⚠️');
+                return false;
+            }
             if (!hasFetchedInitialCloud && !allowEmptyReset) {
                 showToast('يرجى انتظار اكتمال الاتصال بالسحابة قبل الحفظ', '⚠️');
                 return false;
@@ -3236,6 +3279,12 @@ button:focus-visible, a:focus-visible {
                     );
                 }
 
+                const primaryWrite = requests.shift();
+                if (primaryWrite) {
+                    const primaryResponse = await primaryWrite;
+                    if (!primaryResponse.ok && primaryResponse.status !== 404)
+                        throw new Error(`Cloud Save Failed: ${primaryResponse.status}`);
+                }
                 const responses = await Promise.all(requests);
                 const failed = responses.find(r => !r.ok && r.status !== 404);
                 if (failed) throw new Error(`Cloud Save Failed: ${failed.status}`);
@@ -3246,8 +3295,14 @@ button:focus-visible, a:focus-visible {
                 return true;
             } catch (err) {
                 console.error('Cloud save error:', err);
-                updateCloudStatusUI(false, 'فشل الحفظ السحابي!');
-                showToast('حدث خطأ أثناء الحفظ في السحابة، يرجى التحقق من الاتصال!', '⚠️');
+                if (String(err?.message || '').includes('Cloud Save Failed: 409')) {
+                    cloudWriteConflict = true;
+                    updateCloudStatusUI(false, 'تعارض حفظ — يلزم تحديث البيانات');
+                    showToast('سبقك مستخدم آخر بالحفظ. لم تُقبل هذه العملية؛ احتفظ بتعديلاتك الحالية قبل تحديث البيانات.', '⚠️');
+                } else {
+                    updateCloudStatusUI(false, 'فشل الحفظ السحابي!');
+                    showToast('حدث خطأ أثناء الحفظ في السحابة، يرجى التحقق من الاتصال!', '⚠️');
+                }
                 return false;
             } finally {
                 isSavingToCloud = false;
@@ -3549,6 +3604,8 @@ button:focus-visible, a:focus-visible {
 
         function logout() {
             clearInterval(syncIntervalHandle);
+            cloudDocVersions.clear();
+            cloudWriteConflict = false;
             clearAuthSession();
             currentUser = null;
             activeWorkshopId = null;
