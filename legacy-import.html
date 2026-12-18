@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>استيراد بيانات الورشات</title>
+  <style>
+    :root{color-scheme:light;--ink:#17212b;--muted:#667085;--line:#d9e0e7;--surface:#fff;--canvas:#f4f6f8;--accent:#1f5b75;--danger:#a33a36;--success:#18734b}
+    *{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}
+    main{width:min(100%,680px);background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:0 14px 40px #17212b0b}
+    h1{font-size:22px;margin:0 0 8px}p{line-height:1.8;color:var(--muted);margin:8px 0 18px}.field{display:grid;gap:7px;margin:14px 0}label{font-weight:700;font-size:13px}input,select{width:100%;padding:12px 13px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:var(--ink)}button{border:0;border-radius:10px;background:var(--accent);color:#fff;font:inherit;font-weight:700;padding:12px 18px;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}.secondary{background:#e9eef2;color:var(--ink)}.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.status{white-space:pre-wrap;border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:16px;font-size:13px;line-height:1.7;display:none}.status.show{display:block}.status.error{color:var(--danger);border-color:#e7c4c2;background:#fff8f7}.status.ok{color:var(--success);border-color:#b8d8c7;background:#f6fcf8}.panel{background:#f7f9fa;border:1px solid var(--line);border-radius:12px;padding:14px;margin:16px 0}.hidden{display:none!important}.warning{color:#8a4b14;background:#fff8ed;border:1px solid #f0d6b1;padding:12px;border-radius:10px;font-size:13px;line-height:1.7}
+  </style>
+</head>
+<body>
+<main>
+  <h1>استيراد بيانات محاسبة الورشات</h1>
+  <p>أداة نقل لمرة واحدة من نسخة Firestore المراجَعة إلى قاعدة Neon. لا تبدأ الاستيراد إلا بعد التأكد من اختيار شركة الاختبار الصحيحة.</p>
+  <div class="warning">الاستيراد مخصص لشركة فارغة فقط. ينفذ داخل معاملة واحدة؛ إذا فشل لا يعتمد جزء من البيانات. كلمات مرور الحسابات الفرعية القديمة غير موجودة في ملف المراجعة، لذلك ستحتاج إلى تعيين كلمات مرور جديدة لها بعد الاستيراد.</div>
+
+  <section id="loginPanel" class="panel">
+    <h2 style="font-size:16px;margin:0 0 10px">تسجيل دخول المدير</h2>
+    <div class="field"><label for="identifier">البريد الإلكتروني أو اسم الدخول</label><input id="identifier" autocomplete="username"></div>
+    <div class="field"><label for="password">كلمة المرور</label><input id="password" type="password" autocomplete="current-password"></div>
+    <button id="loginButton" type="button">تسجيل الدخول</button>
+  </section>
+
+  <section id="importPanel" class="hidden">
+    <div class="field"><label for="organization">الشركة المستهدفة</label><select id="organization"></select></div>
+    <div class="field"><label for="previewFile">ملف legacy-relational-import-preview.json</label><input id="previewFile" type="file" accept="application/json,.json"></div>
+    <div id="previewSummary" class="panel hidden"></div>
+    <div class="row">
+      <button id="importButton" type="button" disabled>تنفيذ الاستيراد مرة واحدة</button>
+      <button id="logoutButton" type="button" class="secondary">تسجيل الخروج</button>
+    </div>
+  </section>
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+</main>
+<script type="module">
+  import { createNeonClient } from './neon-client.js';
+  const API_BASE = 'https://warshat-cloud-api-v2.anass-star3.workers.dev';
+  const client = createNeonClient({ apiBase: API_BASE });
+  const $ = id => document.getElementById(id);
+  let selectedFileData = null;
+  let importFinished = false;
+  function status(message, kind='') {
+    const el = $('status'); el.textContent = message; el.className = `status show ${kind}`;
+  }
+  function setBusy(button, busy, text) {
+    button.disabled = busy; if (text) button.textContent = text;
+  }
+  function renderOrganizations() {
+    const select = $('organization'); select.innerHTML = '';
+    const orgs = client.snapshot().organizations;
+    const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'اختر الشركة'; select.append(placeholder);
+    for (const org of orgs) {
+      const option = document.createElement('option'); option.value = org.organization_id;
+      option.textContent = `${org.organization_name} — ${org.role}`; select.append(option);
+    }
+    const selected = client.selectedOrganization();
+    if (selected) select.value = selected.organization_id;
+    else if (orgs.length === 1) { client.selectOrganization(orgs[0].organization_id); select.value = orgs[0].organization_id; }
+    $('loginPanel').classList.add('hidden'); $('importPanel').classList.remove('hidden');
+    const context = client.legacyContext();
+    if (context?.role !== 'admin') { $('importButton').disabled = true; status('اختر شركة تملك فيها صلاحية المدير الأساسي.', 'error'); }
+  }
+  async function restore() {
+    if (!client.isAuthenticated()) return;
+    try {
+      await client.refreshMe();
+      if (client.snapshot().organizations.length) renderOrganizations();
+    } catch { /* no active session */ }
+  }
+  $('loginButton').addEventListener('click', async () => {
+    const button = $('loginButton'); setBusy(button,true,'جارٍ تسجيل الدخول…');
+    try {
+      await client.login($('identifier').value,$('password').value);
+      if (client.snapshot().organizations.length === 1) renderOrganizations();
+      else renderOrganizations();
+      status('تم تسجيل الدخول. اختر الشركة المستهدفة ثم حمّل ملف الاستيراد.', 'ok');
+    } catch (error) { status(error.message || 'تعذر تسجيل الدخول.', 'error'); }
+    finally { setBusy(button,false,'تسجيل الدخول'); }
+  });
+  $('organization').addEventListener('change', () => {
+    try {
+      client.selectOrganization($('organization').value); selectedFileData = null; $('previewSummary').classList.add('hidden'); $('importButton').disabled = true;
+      if (client.legacyContext()?.role !== 'admin') status('الاستيراد متاح للمدير الأساسي فقط.', 'error');
+      else status('تم اختيار الشركة. حمّل ملف المعاينة.', 'ok');
+    } catch (error) { status(error.message,'error'); }
+  });
+  $('previewFile').addEventListener('change', async event => {
+    selectedFileData = null; importFinished = false; $('importButton').disabled = true; $('previewSummary').classList.add('hidden');
+    const file = event.target.files?.[0]; if (!file) return;
+    if (!client.selectedOrganization() || client.legacyContext()?.role !== 'admin') { status('اختر شركة بصلاحية المدير الأساسي أولاً.', 'error'); return; }
+    if (file.size > 5 * 1024 * 1024) { status('حجم الملف أكبر من الحد المسموح (5MB).','error'); return; }
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed.format !== 'warshat-relational-import-preview-v1' || !parsed.mappingDigest || !parsed.sourceDigest) throw new Error('صيغة الملف غير صحيحة.');
+      selectedFileData = parsed;
+      const c = parsed.counts || {};
+      $('previewSummary').textContent = `الورشات: ${c.activeWorkshops} فعالة + ${c.deletedWorkshops} محذوفة\nالحركات: ${c.financialTransactions} دخل/مصروف + ${c.cashTransfers} تحويل عملة\nالحركات الصفرية: ${c.zeroValueIncome} دخل + ${c.zeroValueExchanges} تحويل عملة\nالصناديق: ${c.cashboxes} | التصنيفات: ${c.categories}\nدفاتر الأساتذة: ${c.workshopLedgers} داخلية + ${c.externalLedgers} خارجية\nالحسابات الفرعية: ${c.subaccounts}\nالملفات والصور: غير موجودة في ملف التصدير`;
+      $('previewSummary').classList.remove('hidden');
+      $('importButton').disabled = false;
+      status('تمت قراءة الملف. لن تُرسل البيانات إلا عند الضغط على تنفيذ الاستيراد.', 'ok');
+    } catch (error) { status(error.message || 'تعذر قراءة الملف.','error'); }
+  });
+  $('importButton').addEventListener('click', async () => {
+    if (!selectedFileData || importFinished) return;
+    if (client.legacyContext()?.role !== 'admin') { status('الاستيراد متاح للمدير الأساسي فقط.','error'); return; }
+    const button = $('importButton');
+    if (!confirm('تأكيد الاستيراد إلى الشركة المحددة؟ يجب أن تكون الشركة فارغة. لا يمكن تنفيذ الاستيراد مرة ثانية.')) return;
+    setBusy(button,true,'جارٍ الاستيراد…');
+    try {
+      const result = await client.importLegacy(selectedFileData);
+      importFinished = true; status(`نجح الاستيراد.\n${JSON.stringify(result.summary,null,2)}\nيمكنك الآن فتح الموقع الأساسي.`, 'ok');
+      button.textContent = 'تم الاستيراد';
+    } catch (error) { status(error.message || 'فشل الاستيراد. لم تُعتمد معاملة جزئية.','error'); setBusy(button,false,'إعادة المحاولة بعد معالجة السبب'); }
+  });
+  $('logoutButton').addEventListener('click', async () => {
+    try { await client.logout(); } finally { location.reload(); }
+  });
+  restore();
+</script>
+</body>
+</html>

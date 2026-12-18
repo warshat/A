@@ -545,7 +545,7 @@ button:focus-visible, a:focus-visible {
             <form id="loginForm" class="space-y-4">
                 <div>
                     <label class="block text-xs font-extrabold text-slate-700 mb-1.5">البريد الإلكتروني</label>
-                    <input type="email" id="loginUsername" required autocomplete="username" placeholder="أدخل بريدك الإلكتروني..."
+                    <input type="text" id="loginUsername" required autocomplete="username" placeholder="أدخل البريد الإلكتروني أو اسم الدخول..."
                         class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50 transition">
                 </div>
                 <div>
@@ -1293,7 +1293,7 @@ button:focus-visible, a:focus-visible {
             </div>
             <form onsubmit="saveMySelfProfile(event)" class="p-5 space-y-4">
                 <p class="text-xs font-bold text-slate-600 leading-relaxed">
-                    يمكنك تعديل اسم الدخول وكلمة المرور واسمك الشخصي ورقم جوالك، وسيتم حفظ التعديلات مباشرة في السحابة:
+                    يمكنك تعديل بياناتك. تغيير اسم الدخول أو كلمة المرور يتطلب إدخال كلمة المرور الحالية، وكلمة المرور الجديدة اختيارية:
                 </p>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -1302,10 +1302,15 @@ button:focus-visible, a:focus-visible {
                             class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 focus:border-teal-600 focus:outline-none text-sm font-black bg-slate-50">
                     </div>
                     <div>
-                        <label class="block text-xs font-extrabold text-slate-700 mb-1">كلمة المرور *</label>
-                        <input type="text" id="myProfilePasswordInput" required
+                        <label class="block text-xs font-extrabold text-slate-700 mb-1">كلمة مرور جديدة (اختياري)</label>
+                        <input type="password" id="myProfilePasswordInput" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء على الحالية"
                             class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 focus:border-teal-600 focus:outline-none text-sm font-black bg-slate-50">
                     </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-extrabold text-slate-700 mb-1">كلمة المرور الحالية (مطلوبة عند تغيير اسم الدخول أو كلمة المرور الجديدة)</label>
+                    <input type="password" id="myProfileCurrentPasswordInput" autocomplete="current-password"
+                        class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 focus:border-teal-600 focus:outline-none text-sm font-black bg-slate-50">
                 </div>
                 <div>
                     <label class="block text-xs font-extrabold text-slate-700 mb-1">الاسم الشخصي الكامل *</label>
@@ -1703,8 +1708,8 @@ button:focus-visible, a:focus-visible {
                                     class="w-full px-3 py-2 rounded-xl border border-indigo-300 text-xs sm:text-sm font-bold bg-white">
                             </div>
                             <div>
-                                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">كلمة المرور *</label>
-                                <input type="password" id="adminPasswordInput" autocomplete="new-password"
+                                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">كلمة مرور جديدة (اختياري)</label>
+                                <input type="password" id="adminPasswordInput" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء على الحالية"
                                     class="w-full px-3 py-2 rounded-xl border border-indigo-300 text-xs sm:text-sm font-bold bg-white">
                             </div>
                             <div>
@@ -1727,6 +1732,11 @@ button:focus-visible, a:focus-visible {
                                     حفظ بيانات المدير
                                 </button>
                             </div>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">كلمة المرور الحالية (مطلوبة عند تغيير اسم الدخول أو كلمة المرور)</label>
+                            <input type="password" id="adminCurrentPasswordInput" autocomplete="current-password"
+                                class="w-full px-3 py-2 rounded-xl border border-indigo-300 text-xs sm:text-sm font-bold bg-white">
                         </div>
 
                         <!-- COMPANY LOGO UPLOADER IN ADMIN SETTINGS -->
@@ -1783,8 +1793,8 @@ button:focus-visible, a:focus-visible {
                                     class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold bg-white">
                             </div>
                             <div>
-                                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">كلمة المرور *</label>
-                                <input type="text" id="subPassword" required placeholder="123456"
+                                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">كلمة مرور جديدة *</label>
+                                <input type="password" id="subPassword" required placeholder="12 محرفاً على الأقل" autocomplete="new-password"
                                     class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold bg-white">
                             </div>
                             <div>
@@ -2049,24 +2059,17 @@ button:focus-visible, a:focus-visible {
             </div>
             <form id="fpForm" onsubmit="submitForgotPassword(event)" class="p-4 sm:p-5 space-y-3">
                 <p class="text-[11px] font-bold text-slate-500 leading-relaxed">للمدير الأساسي: أدخل رمز الاستعادة الذي حفظته. إذا كنت مستخدماً فرعياً اطلب من المدير تغيير كلمة مرورك.</p>
-                <input type="text" id="fpUsername" required autocomplete="username" placeholder="اسم المستخدم" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50">
-                <input type="text" id="fpCode" required dir="ltr" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-black tracking-widest text-center bg-slate-50" style="font-family:ui-monospace,monospace">
+                <input type="text" id="fpUsername" required autocomplete="username" placeholder="البريد الإلكتروني أو اسم الدخول" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50">
+                <input type="text" id="fpCode" required dir="ltr" autocomplete="off" autocapitalize="characters" placeholder="32 حرفاً/رقماً" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-black tracking-widest text-center bg-slate-50" style="font-family:ui-monospace,monospace">
                 <input type="password" id="fpNewPass" required autocomplete="new-password" placeholder="كلمة المرور الجديدة" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50">
                 <input type="password" id="fpNewPass2" required autocomplete="new-password" placeholder="تأكيد كلمة المرور الجديدة" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50">
                 <div id="fpError" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-extrabold text-center"></div>
                 <button type="submit" id="fpSubmitBtn" class="w-full py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-black text-sm shadow-lg flex items-center justify-center gap-2">تغيير كلمة المرور</button>
             </form>
             <div id="fpDoneArea" class="hidden p-4 sm:p-5 space-y-3">
-                <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-black text-center">تم تغيير كلمة المرور بنجاح</div>
-                <div class="rounded-2xl bg-slate-900 p-4 text-center">
-                    <div class="text-[11px] font-bold text-amber-300 mb-1.5">رمز الاستعادة الجديد — احفظه الآن (الرمز القديم بطل)</div>
-                    <div id="fpNewCode" dir="ltr" class="text-xl font-black tracking-widest text-white select-all" style="font-family:ui-monospace,monospace"></div>
-                </div>
-                <div class="flex gap-2">
-                    <button type="button" onclick="fpCopyNewCode()" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-black">نسخ</button>
-                    <button type="button" onclick="fpDownloadNewCode()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black">تنزيل كملف</button>
-                </div>
-                <button type="button" onclick="fpEnterNow()" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm">الدخول إلى النظام الآن</button>
+                <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-black text-center">تم تغيير كلمة المرور بنجاح، وتم إنهاء الجلسات السابقة.</div>
+                <p class="text-xs text-slate-600 leading-relaxed">رمز الاستعادة القديم أصبح غير صالح. سجّل الدخول بكلمة المرور الجديدة، ثم أنشئ رمز استعادة جديداً من إعدادات الأمان.</p>
+                <button type="button" onclick="fpEnterNow()" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm">العودة لتسجيل الدخول</button>
             </div>
         </div>
     </div>
@@ -2096,87 +2099,56 @@ button:focus-visible, a:focus-visible {
     <!-- ==================== JAVASCRIPT LOGIC ==================== -->
     <script>
         // ==================== 1. PERMANENT CLOUD CONSTANTS & DYNAMIC HOST KEY ====================
-        const DEFAULT_FIREBASE_PROJECT_ID = 'anas-alasfar';
-        const CLOUD_HOST_CONFIG_KEY = 'workshops_cloud_host_project_id_v1';
+        const DEFAULT_CLOUD_PROJECT_ID = 'warshat';
+        const CLOUD_HOST_CONFIG_KEY = 'warshat_cloud_api_base_v1';
         const FIRESTORE_COLLECTION = 'workshops_accounting_sync';
         const MASTER_DOC_ID = 'cloud_master_v8';
         const BACKUP_LATEST_DOC_ID = 'cloud_backup_latest';
-        const CLOUD_MAX_BYTES = 1024 * 1024 * 1024; // 1 GB
+        const CLOUD_MAX_BYTES = 700 * 1024 * 1024;
         const TRASH_RETENTION_DAYS = 30;
         const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
-        const AUTH_SESSION_KEY = 'workshops_cloud_auth_session_v2';
-        // Firebase Authentication REST configuration (the API key is public by design).
-        const FIREBASE_WEB_API_KEY = 'AIzaSyB0FSJ2FcABlW5wlIStf_VJbCOVtMLZyHY';
-        const ADMIN_FIREBASE_UID = 'jqjxplUQhcXKA0U8SBix04vTGkp2'; // حساب المدير الوحيد المسموح له
-        let firebaseAuthSession = null;
-        let firebaseAuthRefreshPromise = null;
+        const AUTH_SESSION_KEY = 'workshops_neon_auth_session_v1';
+        const WORKER_API_BASE = 'https://warshat-cloud-api-v2.anass-star3.workers.dev';
+        window.WARSHAT_API_BASE = WORKER_API_BASE;
+        const CLOUD_PROJECT_ID = 'warshat';
+        let FIRESTORE_ROOT_URL = `${WORKER_API_BASE}/firestore/v1/projects/warshat/databases/(default)/documents`;
+        let FIRESTORE_BASE_URL = `${FIRESTORE_ROOT_URL}/${FIRESTORE_COLLECTION}`;
+        let neonAuthSession = null; // Kept as a compatibility name; this now contains only non-secret identity metadata.
         const nativeFetch = window.fetch.bind(window);
+        window.__warshatNativeFetch = nativeFetch;
 
-        async function firebaseAuthRequest(path, body) {
-            const response = await nativeFetch(`https://identitytoolkit.googleapis.com/v1/${path}?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) {
-                const code = data && data.error && data.error.message ? data.error.message : 'AUTH_FAILED';
-                const messages = {
-                    EMAIL_NOT_FOUND: 'البريد الإلكتروني غير مسجل.',
-                    INVALID_PASSWORD: 'كلمة المرور غير صحيحة.',
-                    INVALID_LOGIN_CREDENTIALS: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
-                    USER_DISABLED: 'تم تعطيل هذا الحساب.',
-                    TOO_MANY_ATTEMPTS_TRY_LATER: 'محاولات كثيرة. حاول لاحقاً.',
-                    OPERATION_NOT_ALLOWED: 'تسجيل الدخول بالبريد وكلمة المرور غير مفعّل في Firebase.'
-                };
-                throw new Error(messages[code] || `تعذر تسجيل الدخول (${code})`);
-            }
-            return data;
+        async function getNeonClient() {
+            if (window.neonClientReady) await window.neonClientReady;
+            if (!window.neonClient) throw new Error('تعذر تحميل خدمة تسجيل الدخول السحابي.');
+            return window.neonClient;
         }
 
-        async function firebaseSignIn(email, password) {
-            const data = await firebaseAuthRequest('accounts:signInWithPassword', { email, password, returnSecureToken: true });
-            if (data.localId !== ADMIN_FIREBASE_UID) throw new Error('هذا الحساب ليس حساب المدير المعتمد.');
-            firebaseAuthSession = {
-                idToken: data.idToken, refreshToken: data.refreshToken, uid: data.localId,
-                email: data.email || email, expiresAt: Date.now() + Math.max(60, Number(data.expiresIn) - 60) * 1000
-            };
+        async function neonSignIn(identifier, password) {
+            const client = await getNeonClient();
+            const snapshot = await client.login(identifier, password);
+            if (!client.selectedOrganization() && snapshot.organizations && snapshot.organizations.length)
+                client.selectOrganization(snapshot.organizations[0].organization_id);
+            const user = snapshot.user || {};
+            neonAuthSession = { uid:user.id || '', email:user.email || '', loginName:user.loginName || '' };
             persistAuthSession();
-            return firebaseAuthSession;
+            return neonAuthSession;
         }
 
-        async function ensureFirebaseAuth(forceRefresh = false) {
-            if (!firebaseAuthSession || !firebaseAuthSession.refreshToken) throw new Error('يلزم تسجيل الدخول أولاً.');
-            if (firebaseAuthSession.uid !== ADMIN_FIREBASE_UID) throw new Error('هذا الحساب ليس حساب المدير المعتمد.');
-            if (!forceRefresh && firebaseAuthSession.idToken && Date.now() < firebaseAuthSession.expiresAt) return firebaseAuthSession.idToken;
-            if (firebaseAuthRefreshPromise) return firebaseAuthRefreshPromise;
-            firebaseAuthRefreshPromise = (async () => {
-                const response = await nativeFetch(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`, {
-                    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: firebaseAuthSession.refreshToken }).toString()
-                });
-                const data = await response.json().catch(() => ({}));
-                if (!response.ok || !data.id_token) throw new Error('انتهت جلسة الدخول. سجّل الدخول من جديد.');
-                firebaseAuthSession.idToken = data.id_token;
-                firebaseAuthSession.refreshToken = data.refresh_token || firebaseAuthSession.refreshToken;
-                firebaseAuthSession.uid = data.user_id || firebaseAuthSession.uid;
-                if (firebaseAuthSession.uid !== ADMIN_FIREBASE_UID) throw new Error('تغيّرت هوية حساب المدير.');
-                firebaseAuthSession.expiresAt = Date.now() + Math.max(60, Number(data.expires_in) - 60) * 1000;
-                persistAuthSession();
-                return firebaseAuthSession.idToken;
-            })();
-            try { return await firebaseAuthRefreshPromise; }
-            finally { firebaseAuthRefreshPromise = null; }
-        }
-
-        // Every Firestore REST request must carry a valid Firebase ID token.
+        // Firestore-compatible calls are routed through the authenticated Neon Worker.
         window.fetch = async function (input, init) {
-            const url = typeof input === 'string' ? input : (input && input.url) || '';
-            if (url.startsWith('https://firestore.googleapis.com/')) {
-                const token = await ensureFirebaseAuth();
+            const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : (input && input.url) || '');
+            if (url.startsWith(FIRESTORE_ROOT_URL)) {
+                const client = await getNeonClient();
+                if (!client.isAuthenticated()) throw new Error('Authentication required');
                 const requestInit = Object.assign({}, init || {});
-                const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined));
-                headers.set('Authorization', `Bearer ${token}`);
-                requestInit.headers = headers;
-                return nativeFetch(input, requestInit);
+                if (input instanceof Request) {
+                    requestInit.method = requestInit.method || input.method;
+                    requestInit.headers = new Headers(requestInit.headers || input.headers);
+                    if (requestInit.body === undefined && input.method !== 'GET' && input.method !== 'HEAD')
+                        requestInit.body = await input.clone().text();
+                }
+                const relativePath = url.slice(WORKER_API_BASE.length);
+                return client.fetchRaw(relativePath, requestInit);
             }
             return nativeFetch(input, init);
         };
@@ -2184,53 +2156,20 @@ button:focus-visible, a:focus-visible {
         // علم سوريا الأخضر الجديد (علم الثورة السورية الأخضر بثلاث نجمات حمراء)
         const SYRIA_GREEN_FLAG_SVG = `<svg viewBox="0 0 36 24" class="inline-block w-4 h-3 rounded-[2px] border border-white/30 shrink-0 align-middle" xmlns="http://www.w3.org/2000/svg" aria-label="علم سوريا الأخضر"><rect width="36" height="8" y="0" fill="#007A3D"/><rect width="36" height="8" y="8" fill="#FFFFFF"/><rect width="36" height="8" y="16" fill="#000000"/><polygon points="9,9.3 9.7,11.3 11.8,11.3 10.1,12.5 10.7,14.5 9,13.3 7.3,14.5 7.9,12.5 6.2,11.3 8.3,11.3" fill="#CE1126"/><polygon points="18,9.3 18.7,11.3 20.8,11.3 19.1,12.5 19.7,14.5 18,13.3 16.3,14.5 16.9,12.5 15.2,11.3 17.3,11.3" fill="#CE1126"/><polygon points="27,9.3 27.7,11.3 29.8,11.3 28.1,12.5 28.7,14.5 27,13.3 25.3,14.5 25.9,12.5 24.2,11.3 26.3,11.3" fill="#CE1126"/></svg>`;
 
-        function extractFirebaseProjectId(rawInput) {
-            const val = String(rawInput || '').trim();
-            if (!val) return DEFAULT_FIREBASE_PROJECT_ID;
-            const firestoreMatch = val.match(/projects\/([a-zA-Z0-9_-]+)/);
-            if (firestoreMatch && firestoreMatch[1]) {
-                return firestoreMatch[1];
-            }
-            const firebaseAppMatch = val.match(/([a-zA-Z0-9-]+)\.(?:firebaseapp\.com|web\.app|firebaseio\.com)/);
-            if (firebaseAppMatch && firebaseAppMatch[1]) {
-                return firebaseAppMatch[1];
-            }
-            return val.replace(/[^a-zA-Z0-9_-]/g, '') || DEFAULT_FIREBASE_PROJECT_ID;
-        }
-
-        function getSavedCloudProjectId() {
-            try {
-                const stored = localStorage.getItem(CLOUD_HOST_CONFIG_KEY);
-                if (stored && stored.trim()) {
-                    return extractFirebaseProjectId(stored);
-                }
-            } catch (e) {}
-            return DEFAULT_FIREBASE_PROJECT_ID;
-        }
-
-        let FIREBASE_PROJECT_ID = getSavedCloudProjectId();
-        let FIRESTORE_ROOT_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents`;
-        let FIRESTORE_BASE_URL = `${FIRESTORE_ROOT_URL}/${FIRESTORE_COLLECTION}`;
-
-        function applyCloudProjectEndpoint(projectId, persistToStorage = true) {
-            const cleanId = extractFirebaseProjectId(projectId);
-            FIREBASE_PROJECT_ID = cleanId;
-            FIRESTORE_ROOT_URL = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+        function extractCloudProjectId() { return 'warshat'; }
+        function getSavedCloudProjectId() { return 'warshat'; }
+        function applyCloudProjectEndpoint() {
+            FIRESTORE_ROOT_URL = `${WORKER_API_BASE}/firestore/v1/projects/warshat/databases/(default)/documents`;
             FIRESTORE_BASE_URL = `${FIRESTORE_ROOT_URL}/${FIRESTORE_COLLECTION}`;
-            if (persistToStorage) {
-                try {
-                    localStorage.setItem(CLOUD_HOST_CONFIG_KEY, cleanId);
-                } catch (e) {}
-            }
             const pill = document.getElementById('loginActiveHostPill');
-            if (pill) pill.textContent = `Host: ${FIREBASE_PROJECT_ID}`;
+            if (pill) pill.textContent = 'Cloud API: Neon + Cloudflare';
         }
 
         // ==================== 2. IN-MEMORY APPLICATION STATE (NO LOCAL DATA STORAGE) ====================
         let appState = {
             admin: {
                 username: 'anas',
-                password: '123',
+                password: '',
                 fullName: '',
                 phone: '',
                 companyName: '',
@@ -2345,7 +2284,7 @@ button:focus-visible, a:focus-visible {
                 showToast('تعديل مفتاح السحابة المضيف متاح للمدير الأساسي فقط!', '🔒');
                 return;
             }
-            document.getElementById('cloudHostKeyInput').value = FIREBASE_PROJECT_ID;
+            document.getElementById('cloudHostKeyInput').value = CLOUD_PROJECT_ID;
             document.getElementById('cloudHostAuthPasswordInput').value = '';
             openModal('cloudHostConfigModal');
             setTimeout(() => document.getElementById('cloudHostKeyInput').focus(), 100);
@@ -2353,53 +2292,11 @@ button:focus-visible, a:focus-visible {
 
         async function saveCloudHostKeyConfig(e) {
             e.preventDefault();
-            const rawKey = document.getElementById('cloudHostKeyInput').value.trim();
-            const enteredPass = document.getElementById('cloudHostAuthPasswordInput').value.trim();
-            const expectedPass = isValidCredentialStr(appState.admin?.password)
-                ? String(appState.admin.password).trim()
-                : '123';
-
-            if (!enteredPass || !window.__pwMatches(expectedPass, enteredPass)) {
-                showToast('❌ كلمة مرور المدير غير صحيحة! لا يمكن تعديل مفتاح السحابة.', '🔒');
-                document.getElementById('cloudHostAuthPasswordInput').value = '';
-                document.getElementById('cloudHostAuthPasswordInput').focus();
-                return;
-            }
-
-            const newProjectId = extractFirebaseProjectId(rawKey);
-            if (!newProjectId) {
-                showToast('يرجى إدخال معرف مشروع سحابي صحيح!', '⚠️');
-                return;
-            }
-
             closeModal('cloudHostConfigModal');
-            applyCloudProjectEndpoint(newProjectId, true);
-
-            lastCloudHash = '';
-            hasFetchedInitialCloud = false;
-            updateCloudStatusUI(true, `جاري الاتصال بالسحابة (${newProjectId})...`);
-
-            const ok = await fetchFromCloud(false);
-            if (ok) {
-                if (currentUser) {
-                    const accessible = getAccessibleWorkshops();
-                    if (accessible.length > 0 && (!activeWorkshopId || !accessible.some(w => w.id === activeWorkshopId))) {
-                        activeWorkshopId = accessible[0].id;
-                    } else if (accessible.length === 0) {
-                        activeWorkshopId = null;
-                    }
-                    refreshAllViewsAfterSync();
-                }
-                showToast(`✅ تم ربط النظام بالمضيف السحابي (${newProjectId}) بنجاح`, '☁️');
-            } else {
-                showToast(`⚠️ تم حفظ المفتاح (${newProjectId})، تأكد من وجود إنترنت وصلاحيات Firestore`, '⚠️');
-            }
+            showToast('عنوان الخادم يُحدّد ضمن إعدادات نسخة النشر فقط.', 'ℹ️');
         }
-
         function resetCloudHostKeyToDefault() {
-            document.getElementById('cloudHostKeyInput').value = DEFAULT_FIREBASE_PROJECT_ID;
-            showToast(`تم وضع المفتاح الافتراضي (${DEFAULT_FIREBASE_PROJECT_ID}) — أدخل كلمة السر واضغط حفظ للتأكيد`, 'ℹ️');
-            document.getElementById('cloudHostAuthPasswordInput').focus();
+            showToast('عنوان الخادم الحالي مضبوط ضمن نسخة النشر.', 'ℹ️');
         }
 
         // ==================== 3. NUMBER FORMATTING & UTILITY HELPERS ====================
@@ -2753,33 +2650,26 @@ button:focus-visible, a:focus-visible {
 
         function normalizeFullState(raw) {
             let adminUsername = isValidCredentialStr(appState.admin?.username) ? appState.admin.username : 'anas';
-            let adminPassword = isValidCredentialStr(appState.admin?.password) ? appState.admin.password : '123';
             let adminFullName = isValidCredentialStr(appState.admin?.fullName) ? appState.admin.fullName : '';
             let adminPhone = isValidCredentialStr(appState.admin?.phone) ? appState.admin.phone : '';
             let adminCompanyName = isValidCredentialStr(appState.admin?.companyName) ? appState.admin.companyName : '';
             let adminCompanyLogo = isValidCredentialStr(appState.admin?.companyLogo) ? appState.admin.companyLogo : '';
-            let adminRecovery = (appState.admin && appState.admin.recovery && appState.admin.recovery.h) ? appState.admin.recovery : null;
 
             if (raw && raw.admin) {
                 const candU = raw.admin.username ?? raw.admin.user;
-                const candP = raw.admin.password ?? raw.admin.pass;
                 const candF = raw.admin.fullName ?? raw.admin.name;
                 const candPh = raw.admin.phone ?? raw.admin.mobile;
                 const candC = raw.admin.companyName ?? raw.admin.company;
                 const candLogo = raw.admin.companyLogo ?? raw.admin.logo;
                 if (isValidCredentialStr(candU)) adminUsername = String(candU).trim();
-                if (isValidCredentialStr(candP)) adminPassword = String(candP).trim();
                 if (isValidCredentialStr(candF)) adminFullName = String(candF).trim();
                 if (isValidCredentialStr(candPh)) adminPhone = String(candPh).trim();
                 if (isValidCredentialStr(candC)) adminCompanyName = String(candC).trim();
                 if (typeof candLogo === 'string') adminCompanyLogo = candLogo.trim();
-                if (raw.admin.recovery && typeof raw.admin.recovery === 'object' && raw.admin.recovery.h && raw.admin.recovery.s) adminRecovery = { s: String(raw.admin.recovery.s), h: String(raw.admin.recovery.h), at: Number(raw.admin.recovery.at) || 0 };
             } else if (raw && (raw.adminUser || raw.adminUsername || raw.adminPass || raw.adminPassword)) {
                 const candU = raw.adminUser ?? raw.adminUsername;
-                const candP = raw.adminPass ?? raw.adminPassword;
                 const candF = raw.adminFullName;
                 if (isValidCredentialStr(candU)) adminUsername = String(candU).trim();
-                if (isValidCredentialStr(candP)) adminPassword = String(candP).trim();
                 if (isValidCredentialStr(candF)) adminFullName = String(candF).trim();
             }
 
@@ -2795,7 +2685,10 @@ button:focus-visible, a:focus-visible {
                     const isCoManager = u.role === 'manager' || u.isManager === true;
                     return {
                         username: String(u.username ?? u.user).trim(),
-                        password: isValidCredentialStr(u.password ?? u.pass) ? String(u.password ?? u.pass).trim() : '',
+                        password: '',
+                        memberId: u.memberId || u.id || null,
+                        legacyUserId: u.legacyUserId || null,
+                        passwordResetRequired: u.passwordResetRequired === true,
                         fullName: isValidCredentialStr(u.fullName ?? u.name) ? String(u.fullName ?? u.name).trim() : '',
                         phone: isValidCredentialStr(u.phone ?? u.mobile) ? String(u.phone ?? u.mobile).trim() : '',
                         role: isCoManager ? 'manager' : 'sub',
@@ -2848,12 +2741,12 @@ button:focus-visible, a:focus-visible {
             return {
                 admin: {
                     username: adminUsername,
-                    password: adminPassword,
+                    password: '',
                     fullName: adminFullName,
                     phone: adminPhone,
                     companyName: adminCompanyName,
                     companyLogo: adminCompanyLogo,
-                    recovery: adminRecovery
+                    recovery: null
                 },
                 subUsers: subUsersArr,
                 workshops: workshopsArr,
@@ -2920,11 +2813,9 @@ button:focus-visible, a:focus-visible {
                     if (!parsed) continue;
                     if (parsed.admin) {
                         if (isValidCredentialStr(parsed.admin.username)) appState.admin.username = String(parsed.admin.username).trim();
-                        if (isValidCredentialStr(parsed.admin.password)) appState.admin.password = String(parsed.admin.password).trim();
                         if (isValidCredentialStr(parsed.admin.fullName)) appState.admin.fullName = String(parsed.admin.fullName).trim();
                     } else if (isValidCredentialStr(parsed.username) && (parsed.isAdmin || doc.name.includes('admin'))) {
                         appState.admin.username = String(parsed.username).trim();
-                        if (isValidCredentialStr(parsed.password)) appState.admin.password = String(parsed.password).trim();
                     }
 
                     if (Array.isArray(parsed.subUsers) && parsed.subUsers.length > 0) {
@@ -2937,7 +2828,6 @@ button:focus-visible, a:focus-visible {
                         for (const u of parsed.users) {
                             if (u.isAdmin || u.role === 'admin') {
                                 if (isValidCredentialStr(u.username)) appState.admin.username = String(u.username).trim();
-                                if (isValidCredentialStr(u.password)) appState.admin.password = String(u.password).trim();
                             } else if (isValidCredentialStr(u.username) && !appState.subUsers.some(x => x.username === u.username)) {
                                 appState.subUsers.push(normalizeFullState({ subUsers: [u] }).subUsers[0]);
                             }
@@ -3083,16 +2973,17 @@ button:focus-visible, a:focus-visible {
 
                         if (currentUser && !isModalOpen && !isReorderMode) {
                             if (currentUser.role === 'sub' || currentUser.role === 'manager') {
-                                const updatedSub = appState.subUsers.find(u => u.username === currentUser.username);
+                                const updatedSub = appState.subUsers.find(u => (currentUser.memberId && u.memberId === currentUser.memberId) || (currentUser.legacyUserId && u.legacyUserId === currentUser.legacyUserId) || u.username === currentUser.username);
                                 if (!updatedSub) {
                                     showToast('تم إلغاء أو حذف حسابك من قبل الإدارة', '🔒');
                                     logout();
                                     return true;
                                 }
                                 currentUser.role = updatedSub.role === 'manager' ? 'manager' : 'sub';
+                                currentUser.username = updatedSub.username; currentUser.memberId = updatedSub.memberId; currentUser.legacyUserId = updatedSub.legacyUserId;
                                 currentUser.permissions = updatedSub.role === 'manager' ? getFullManagerPermissionsObj() : updatedSub.permissions;
                                 currentUser.allowedWorkshops = updatedSub.role === 'manager' ? 'ALL' : (updatedSub.allowedWorkshops || []);
-                                currentUser.password = updatedSub.password;
+                                currentUser.password = '';
                                 currentUser.fullName = updatedSub.fullName || '';
                                 currentUser.phone = updatedSub.phone || '';
                                 applyRolePermissionsUI();
@@ -3136,6 +3027,7 @@ button:focus-visible, a:focus-visible {
             } catch (err) {
                 console.error('Cloud fetch error:', err);
                 updateCloudStatusUI(false);
+                if (currentUser && (!window.neonClient || !window.neonClient.isAuthenticated())) logout();
                 return false;
             }
         }
@@ -3161,16 +3053,14 @@ button:focus-visible, a:focus-visible {
                 const masterCompact = {
                     admin: {
                         username: String(appState.admin.username || 'anas').trim(),
-                        password: String(appState.admin.password || '123').trim(),
                         fullName: String(appState.admin.fullName || '').trim(),
                         phone: String(appState.admin.phone || '').trim(),
                         companyName: String(appState.admin.companyName || '').trim(),
                         companyLogo: String(appState.admin.companyLogo || '').trim(),
-                        recovery: (appState.admin.recovery && appState.admin.recovery.h) ? appState.admin.recovery : null
                     },
                     auditLog: (window.pruneAuditLog ? window.pruneAuditLog(appState.auditLog) : (Array.isArray(appState.auditLog) ? appState.auditLog.slice(-500) : [])),
                     auditRetentionDays: (appState.auditRetentionDays !== undefined && !isNaN(Number(appState.auditRetentionDays))) ? Number(appState.auditRetentionDays) : 60,
-                    subUsers: appState.subUsers,
+                    subUsers: [],
                     professionCategories: Array.isArray(appState.professionCategories) ? appState.professionCategories : [],
                     professionPhones: (appState.professionPhones && typeof appState.professionPhones === 'object' && !Array.isArray(appState.professionPhones)) ? appState.professionPhones : {},
                     externalProfessionLedgers: Array.isArray(appState.externalProfessionLedgers) ? appState.externalProfessionLedgers : [],
@@ -3379,11 +3269,10 @@ button:focus-visible, a:focus-visible {
         // ==================== 7. AUTHENTICATION, ROLES & SESSION PERSISTENCE ====================
         function persistAuthSession() {
             try {
-                if (!firebaseAuthSession) return;
+                const client = window.neonClient;
+                const org = client && client.selectedOrganization ? client.selectedOrganization() : null;
                 sessionStorage.setItem(AUTH_SESSION_KEY, JSON.stringify({
-                    refreshToken: firebaseAuthSession.refreshToken,
-                    uid: firebaseAuthSession.uid,
-                    email: firebaseAuthSession.email,
+                    organizationId: org ? org.organization_id : null,
                     activeWorkshopId: activeWorkshopId || null
                 }));
             } catch (e) {}
@@ -3391,79 +3280,62 @@ button:focus-visible, a:focus-visible {
 
         function clearAuthSession() {
             try { sessionStorage.removeItem(AUTH_SESSION_KEY); } catch (e) {}
-            firebaseAuthSession = null;
+            neonAuthSession = null;
+            if (window.neonClient && window.neonClient.logout) window.neonClient.logout().catch(() => {});
         }
 
-        function authenticateAgainstCloudState(u, p) {
-            const adminU = isValidCredentialStr(appState.admin.username) ? String(appState.admin.username).trim() : 'anas';
-            const adminP = isValidCredentialStr(appState.admin.password) ? String(appState.admin.password).trim() : '123';
-
-            if (u === adminU && window.__pwMatches(adminP, p)) {
-                currentUser = {
-                    role: 'admin',
-                    username: adminU,
-                    password: p,
-                    fullName: appState.admin.fullName || '',
-                    phone: appState.admin.phone || '',
-                    companyName: appState.admin.companyName || '',
-                    companyLogo: appState.admin.companyLogo || '',
-                    permissions: getFullManagerPermissionsObj(),
-                    allowedWorkshops: 'ALL'
-                };
-                if (String(adminP).indexOf('h1$') !== 0) window.__pwPending = p; // كلمة مرور قديمة نصية: تُحوَّل لتشفير عند دخول المدير
-                return true;
-            }
-
-            const subIdx = appState.subUsers.findIndex(sub =>
-                String(sub.username).trim() === u && String(sub.password).trim() === p && p !== ''
+        function applyNeonUserContext() {
+            const client = window.neonClient;
+            const ctx = client && client.legacyContext ? client.legacyContext() : null;
+            if (!ctx) throw new Error('لم يتم تحميل صلاحيات الحساب.');
+            let subIndex = appState.subUsers.findIndex(sub =>
+                (ctx.memberId && sub.memberId === ctx.memberId) ||
+                (ctx.legacyUserId && sub.legacyUserId === ctx.legacyUserId) ||
+                sub.username === ctx.username
             );
-            if (subIdx !== -1) {
-                const sub = appState.subUsers[subIdx];
-                const isCoManager = sub.role === 'manager';
-                currentUser = {
-                    role: isCoManager ? 'manager' : 'sub',
-                    subIndex: subIdx,
-                    username: sub.username,
-                    password: sub.password,
-                    fullName: sub.fullName || '',
-                    phone: sub.phone || '',
-                    permissions: isCoManager ? getFullManagerPermissionsObj() : sub.permissions,
-                    allowedWorkshops: isCoManager ? 'ALL' : (sub.allowedWorkshops || [])
-                };
-                return true;
+            if (ctx.role !== 'admin' && subIndex === -1) {
+                appState.subUsers.push({ memberId:ctx.memberId, legacyUserId:ctx.legacyUserId, username:ctx.username, fullName:ctx.fullName || '', phone:ctx.phone || '', role:ctx.role === 'manager' ? 'manager' : 'sub', password:'', allowedWorkshops:ctx.allowedWorkshops, filesWorkshops:ctx.permissions?.filesWorkshops || null, permissions:ctx.permissions || {}, passwordResetRequired:ctx.passwordResetRequired === true });
+                subIndex = appState.subUsers.length - 1;
             }
-            return false;
+            if (ctx.role === 'admin') {
+                appState.admin.username = ctx.username || appState.admin.username;
+                if (!appState.admin.fullName && ctx.fullName) appState.admin.fullName = ctx.fullName;
+                if (!appState.admin.phone && ctx.phone) appState.admin.phone = ctx.phone;
+            }
+            currentUser = {
+                role:ctx.role, subIndex, memberId:ctx.memberId, legacyUserId:ctx.legacyUserId,
+                username:ctx.username, password:'', fullName:ctx.fullName || (ctx.role === 'admin' ? appState.admin.fullName : '') || '', phone:ctx.phone || (ctx.role === 'admin' ? appState.admin.phone : '') || '',
+                companyName:appState.admin.companyName || ctx.companyName || '',
+                companyLogo:appState.admin.companyLogo || '',
+                permissions:ctx.permissions || getFullManagerPermissionsObj(),
+                allowedWorkshops:ctx.allowedWorkshops,
+                hasRecoveryCode:ctx.hasRecoveryCode === true,
+                passwordResetRequired:ctx.passwordResetRequired === true
+            };
         }
 
         document.getElementById('loginForm').addEventListener('submit', async (e) => {
             e.preventDefault();
-            const email = document.getElementById('loginUsername').value.trim();
+            const identifier = document.getElementById('loginUsername').value.trim();
             const password = document.getElementById('loginPassword').value;
             const errBox = document.getElementById('loginError');
             const btn = document.getElementById('loginSubmitBtn');
-            errBox.classList.add('hidden');
-            btn.disabled = true;
-            btn.innerHTML = '<span>جاري التحقق من حساب المدير...</span>';
+            errBox.classList.add('hidden'); btn.disabled = true;
+            btn.innerHTML = '<span>جاري التحقق من الحساب السحابي...</span>';
             try {
-                await firebaseSignIn(email, password);
-                if (firebaseAuthSession.uid !== ADMIN_FIREBASE_UID) throw new Error('هذا الحساب ليس حساب المدير المعتمد.');
+                await neonSignIn(identifier,password);
+                const client = await getNeonClient();
+                applyNeonUserContext();
                 const ok = await fetchFromCloud(false);
-                if (!ok && !hasFetchedInitialCloud) throw new Error('تم التحقق من الحساب لكن تعذر جلب بيانات الموقع من Firestore.');
-                currentUser = {
-                    role: 'admin', username: appState.admin.username || 'admin', password: '',
-                    fullName: appState.admin.fullName || '', phone: appState.admin.phone || '',
-                    companyName: appState.admin.companyName || '', companyLogo: appState.admin.companyLogo || '',
-                    permissions: getFullManagerPermissionsObj(), allowedWorkshops: 'ALL'
-                };
-                persistAuthSession();
-                enterApplication();
+                if (!ok && !hasFetchedInitialCloud) throw new Error('تم تسجيل الدخول لكن تعذر تحميل بيانات الشركة.');
+                applyNeonUserContext();
+                persistAuthSession(); enterApplication();
             } catch (err) {
                 clearAuthSession();
-                errBox.textContent = '⚠️ ' + (err && err.message ? err.message : 'تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.');
+                errBox.textContent = '⚠️ ' + (err && err.message ? err.message : 'تعذر تسجيل الدخول. تحقق من بيانات الحساب.');
                 errBox.classList.remove('hidden');
             } finally {
-                btn.disabled = false;
-                btn.innerHTML = '<span>تسجيل الدخول إلى النظام</span>';
+                btn.disabled = false; btn.innerHTML = '<span>تسجيل الدخول إلى النظام</span>';
             }
         });
 
@@ -3557,35 +3429,29 @@ button:focus-visible, a:focus-visible {
             const phoneVal = document.getElementById('inputUserPhone').value.trim();
             if (!nameVal) return;
 
-            currentUser.fullName = nameVal;
-            currentUser.phone = phoneVal;
-
-            if (currentUser.role === 'admin') {
-                const compVal = document.getElementById('inputAdminCompanyFromProfile').value.trim();
-                appState.admin.fullName = nameVal;
-                appState.admin.phone = phoneVal;
-                appState.admin.companyName = compVal;
-                appState.admin.companyLogo = draftCompanyLogo || '';
-                currentUser.companyName = compVal;
-                currentUser.companyLogo = draftCompanyLogo || '';
-            } else {
-                const idx = appState.subUsers.findIndex(u => u.username === currentUser.username);
-                if (idx !== -1) {
-                    appState.subUsers[idx].fullName = nameVal;
-                    appState.subUsers[idx].phone = phoneVal;
+            try {
+                await window.neonClient.updateProfile({ displayName:nameVal, phone:phoneVal });
+                currentUser.fullName = nameVal; currentUser.phone = phoneVal;
+                if (currentUser.role === 'admin') {
+                    const compVal = document.getElementById('inputAdminCompanyFromProfile').value.trim();
+                    appState.admin.fullName = nameVal; appState.admin.phone = phoneVal;
+                    appState.admin.companyName = compVal; appState.admin.companyLogo = draftCompanyLogo || '';
+                    currentUser.companyName = compVal; currentUser.companyLogo = draftCompanyLogo || '';
+                    await saveToCloud();
+                } else {
+                    const idx = appState.subUsers.findIndex(u => (currentUser.memberId && u.memberId === currentUser.memberId) || u.username === currentUser.username);
+                    if (idx !== -1) { appState.subUsers[idx].fullName = nameVal; appState.subUsers[idx].phone = phoneVal; }
+                    await fetchFromCloud(false);
                 }
-            }
-
-            updateCurrentUserHeaderBadge();
-            closeModal('profileNameModal');
-            await saveToCloud();
-            showToast('تم حفظ اسمك ورقم هاتفك في حسابك السحابي بنجاح', '👤');
+                updateCurrentUserHeaderBadge(); closeModal('profileNameModal');
+                showToast('تم حفظ اسمك ورقم هاتفك في الحساب السحابي.', '👤');
+            } catch (error) { showToast(error.message || 'تعذر حفظ بيانات الملف الشخصي.', '⚠️'); }
         }
 
         // ==================== SELF-EDIT PROFILE FOR SUB-USERS & MANAGERS ====================
         function openEditMyProfileModal() {
             if (!currentUser || currentUser.role === 'admin') return;
-            const subObj = appState.subUsers.find(u => u.username === currentUser.username);
+            const subObj = appState.subUsers.find(u => (currentUser.memberId && u.memberId === currentUser.memberId) || u.username === currentUser.username);
             if (!subObj) return;
             if (currentUser.role !== 'manager' && !subObj.permissions?.editOwnProfile) {
                 showToast('ليس لديك صلاحية تعديل بيانات الحساب', '🔒');
@@ -3593,7 +3459,9 @@ button:focus-visible, a:focus-visible {
             }
 
             document.getElementById('myProfileUsernameInput').value = subObj.username;
-            document.getElementById('myProfilePasswordInput').value = subObj.password;
+            document.getElementById('myProfilePasswordInput').value = '';
+            document.getElementById('myProfileCurrentPasswordInput').value = '';
+            document.getElementById('myProfilePasswordInput').placeholder = 'اتركه فارغاً للإبقاء على كلمة المرور الحالية';
             document.getElementById('myProfileFullNameInput').value = subObj.fullName || '';
             document.getElementById('myProfilePhoneInput').value = subObj.phone || '';
             openModal('editMyProfileModal');
@@ -3602,39 +3470,35 @@ button:focus-visible, a:focus-visible {
         async function saveMySelfProfile(e) {
             e.preventDefault();
             if (!currentUser || currentUser.role === 'admin') return;
-            const idx = appState.subUsers.findIndex(u => u.username === currentUser.username);
+            const idx = appState.subUsers.findIndex(u => (currentUser.memberId && u.memberId === currentUser.memberId) || u.username === currentUser.username);
             if (idx === -1) return;
-
             const newU = document.getElementById('myProfileUsernameInput').value.trim();
-            const newP = document.getElementById('myProfilePasswordInput').value.trim();
+            const newP = document.getElementById('myProfilePasswordInput').value;
             const newF = document.getElementById('myProfileFullNameInput').value.trim();
             const newPh = document.getElementById('myProfilePhoneInput').value.trim();
-
-            if (!isValidCredentialStr(newU) || !isValidCredentialStr(newP) || !newF) {
-                showToast('يرجى تعبئة اسم المستخدم وكلمة المرور والاسم الكامل بشكل صحيح', '⚠️');
-                return;
+            const currentPassword = document.getElementById('myProfileCurrentPasswordInput').value;
+            if (!newU || !newF || newU.length < 2 || /[\s\x00-\x1f\x7f]/.test(newU)) {
+                showToast('تحقق من اسم الدخول والاسم الشخصي.', '⚠️'); return;
             }
-
-            if (newU === appState.admin.username || appState.subUsers.some((u, i) => i !== idx && u.username === newU)) {
-                showToast('اسم المستخدم هذا مستخدم لحساب آخر، يرجى اختيار اسم مختلف!', '⚠️');
-                return;
-            }
-
-            appState.subUsers[idx].username = newU;
-            appState.subUsers[idx].password = newP;
-            appState.subUsers[idx].fullName = newF;
-            appState.subUsers[idx].phone = newPh;
-
-            currentUser.username = newU;
-            currentUser.password = newP;
-            currentUser.fullName = newF;
-            currentUser.phone = newPh;
-
-            persistAuthSession(newU, newP);
-            updateCurrentUserHeaderBadge();
-            closeModal('editMyProfileModal');
-            await saveToCloud();
-            showToast('تم حفظ بيانات حسابك الجديدة في السحابة بنجاح', '✅');
+            if (newP && newP.length < 12) { showToast('كلمة المرور الجديدة يجب أن تكون 12 محرفاً على الأقل.', '⚠️'); return; }
+            const identityChanged = newU !== currentUser.username || !!newP;
+            if (identityChanged && !currentPassword) { showToast('أدخل كلمة المرور الحالية لتأكيد تغيير بيانات الدخول.', '⚠️'); return; }
+            try {
+                await window.neonClient.updateProfile({
+                    ...(newU !== currentUser.username ? {loginName:newU} : {}),
+                    displayName:newF, phone:newPh,
+                    ...(newP ? {newPassword:newP} : {}),
+                    ...(identityChanged ? {currentPassword} : {})
+                });
+                currentUser.username = newU; currentUser.password = ''; currentUser.fullName = newF; currentUser.phone = newPh;
+                appState.subUsers[idx].username = newU; appState.subUsers[idx].password = '';
+                appState.subUsers[idx].fullName = newF; appState.subUsers[idx].phone = newPh;
+                document.getElementById('myProfilePasswordInput').value = '';
+                document.getElementById('myProfileCurrentPasswordInput').value = '';
+                persistAuthSession(); updateCurrentUserHeaderBadge(); closeModal('editMyProfileModal');
+                await fetchFromCloud(false);
+                showToast('تم تحديث بيانات الحساب السحابي.', '✅');
+            } catch (error) { showToast(error.message || 'تعذر تحديث بيانات الحساب.', '⚠️'); }
         }
 
         function updateCurrentUserHeaderBadge() {
@@ -3661,7 +3525,7 @@ button:focus-visible, a:focus-visible {
             document.getElementById('btnUsersManager').classList.toggle('hidden', !isAnyManager);
             document.getElementById('btnBackupReset').classList.toggle('hidden', !isRootAdmin);
             { const _al = document.getElementById('btnAuditLog'); if (_al) _al.classList.toggle('hidden', !isAnyManager); const _rc = document.getElementById('btnRecoveryCode'); if (_rc) _rc.classList.toggle('hidden', !isRootAdmin); }
-            document.getElementById('btnCloudHostKeyHeader').classList.toggle('hidden', !isRootAdmin);
+            document.getElementById('btnCloudHostKeyHeader').classList.add('hidden');
             document.getElementById('btnTrashManager').classList.toggle('hidden', !perms.deleteWs && !isAnyManager);
             document.getElementById('addWorkshopForm').classList.toggle('hidden', !perms.addWs);
             document.getElementById('btnImportWorkshop').classList.toggle('hidden', !perms.addWs);
@@ -4161,10 +4025,10 @@ button:focus-visible, a:focus-visible {
             document.getElementById('ownerAuthModalTitle').textContent = `🔐 تأكيد حذف ${roleWord}`;
             document.getElementById('ownerAuthPasswordInput').value = '';
             document.getElementById('ownerAuthStatusMessage').textContent =
-                `لحذف حساب ${roleWord} "${userLabel}" نهائياً من السحابة، يرجى إدخال كلمة مرور حسابك الحالي (${currentUser.username}) للتأكيد:`;
+                `لتعطيل وصول حساب ${roleWord} "${userLabel}" إلى الشركة دون حذف سجلاته، يرجى إدخال كلمة مرور حسابك الحالي (${currentUser.username}) للتأكيد:`;
 
             const confirmBtn = document.getElementById('btnConfirmOwnerStatus');
-            confirmBtn.textContent = '🗑️ تأكيد حذف الحساب';
+            confirmBtn.textContent = '🗑️ تأكيد تعطيل الحساب';
             confirmBtn.className = 'flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shadow';
 
             openModal('ownerAuthStatusModal');
@@ -4175,13 +4039,16 @@ button:focus-visible, a:focus-visible {
             e.preventDefault();
             const actionType = document.getElementById('pendingActionType').value;
 
-            const enteredPass = document.getElementById('ownerAuthPasswordInput').value.trim();
-            const expectedPass = currentUser.role === 'admin'
-                ? String(appState.admin.password || '123').trim()
-                : String(appState.subUsers.find(u => u.username === currentUser.username)?.password || currentUser.password || '').trim();
-
-            if (!enteredPass || !window.__pwMatches(expectedPass, enteredPass)) {
-                showToast('❌ كلمة مرور الحساب الحالي غير صحيحة! لا يمكن تنفيذ العملية.', '🔒');
+            const enteredPass = document.getElementById('ownerAuthPasswordInput').value;
+            if (!enteredPass) {
+                showToast('أدخل كلمة المرور الحالية لتأكيد العملية.', '🔒');
+                document.getElementById('ownerAuthPasswordInput').focus();
+                return;
+            }
+            try {
+                await window.neonClient.verifyPassword(enteredPass);
+            } catch (error) {
+                showToast(error.message || 'كلمة المرور الحالية غير صحيحة.', '🔒');
                 document.getElementById('ownerAuthPasswordInput').value = '';
                 document.getElementById('ownerAuthPasswordInput').focus();
                 return;
@@ -4244,12 +4111,12 @@ button:focus-visible, a:focus-visible {
                 if (!isNaN(idx) && appState.subUsers[idx]) {
                     const targetAcc = appState.subUsers[idx];
                     if (targetAcc.role === 'manager' && currentUser.role !== 'admin') return;
-                    const deletedName = targetAcc.username;
-                    appState.subUsers.splice(idx, 1);
-                    resetSubUserForm();
-                    renderSubUsersList();
-                    await saveToCloud();
-                    showToast(`تم حذف الحساب "${deletedName}" من السحابة بنجاح`, '🗑️');
+                    if (!targetAcc.memberId) { showToast('تعذر تحديد الحساب السحابي لتعطيله.', '⚠️'); return; }
+                    const disabledName = targetAcc.username;
+                    await window.neonClient.legacyMembers().disable(targetAcc.memberId);
+                    await fetchFromCloud(false);
+                    resetSubUserForm(); renderSubUsersList();
+                    showToast(`تم تعطيل وصول الحساب "${disabledName}" إلى الشركة دون حذف سجلاته.`, '🗑️');
                 }
                 return;
             }
@@ -7574,8 +7441,9 @@ button:focus-visible, a:focus-visible {
                 : '📋 قائمة المستخدمين الفرعيين المسجلين';
 
             if (isRootAdmin) {
-                document.getElementById('adminUsernameInput').value = appState.admin.username;
+                document.getElementById('adminUsernameInput').value = currentUser.username || appState.admin.username;
                 document.getElementById('adminPasswordInput').value = '';
+                document.getElementById('adminCurrentPasswordInput').value = '';
                 document.getElementById('adminPasswordInput').placeholder = 'اتركه فارغاً للإبقاء على كلمة المرور الحالية';
                 document.getElementById('adminFullNameInput').value = appState.admin.fullName || '';
                 document.getElementById('adminPhoneInput').value = appState.admin.phone || '';
@@ -7592,35 +7460,30 @@ button:focus-visible, a:focus-visible {
             e.preventDefault();
             if (currentUser?.role !== 'admin') return;
             const u = document.getElementById('adminUsernameInput').value.trim();
-            const p = document.getElementById('adminPasswordInput').value.trim();
+            const p = document.getElementById('adminPasswordInput').value;
             const f = document.getElementById('adminFullNameInput').value.trim();
             const ph = document.getElementById('adminPhoneInput').value.trim();
             const comp = document.getElementById('adminCompanyNameInput').value.trim();
-            if (!u || !f) return;
-
-            if (appState.subUsers.some(sub => sub.username === u)) {
-                showToast('اسم الدخول هذا مستخدم لحساب آخر، يرجى اختيار اسم مختلف!', '⚠️');
-                return;
-            }
-
-            appState.admin.username = u;
-            if (p) appState.admin.password = window.__pwHash(p);
-            appState.admin.fullName = f;
-            appState.admin.phone = ph;
-            appState.admin.companyName = comp;
-            appState.admin.companyLogo = draftCompanyLogo || '';
-
-            currentUser.username = u;
-            if (p) currentUser.password = p;
-            currentUser.fullName = f;
-            currentUser.phone = ph;
-            currentUser.companyName = comp;
-            currentUser.companyLogo = draftCompanyLogo || '';
-
-            persistAuthSession(u, currentUser.password);
-            updateCurrentUserHeaderBadge();
-            await saveToCloud();
-            showToast('تم حفظ بيانات المدير الأساسي واسم وشعار الشركة في السحابة بنجاح', '👑');
+            const currentPassword = document.getElementById('adminCurrentPasswordInput').value;
+            if (!u || !f || u.length < 2 || /[\s\x00-\x1f\x7f]/.test(u)) { showToast('تحقق من اسم الدخول والاسم الشخصي.', '⚠️'); return; }
+            if (p && p.length < 12) { showToast('كلمة المرور الجديدة يجب أن تكون 12 محرفاً على الأقل.', '⚠️'); return; }
+            const identityChanged = u !== currentUser.username || !!p;
+            if (identityChanged && !currentPassword) { showToast('أدخل كلمة المرور الحالية لتأكيد تغيير بيانات الدخول.', '⚠️'); return; }
+            try {
+                await window.neonClient.updateProfile({
+                    ...(u !== currentUser.username ? {loginName:u} : {}), displayName:f, phone:ph,
+                    ...(p ? {newPassword:p} : {}), ...(identityChanged ? {currentPassword} : {})
+                });
+                appState.admin.username = u; appState.admin.password = '';
+                appState.admin.fullName = f; appState.admin.phone = ph;
+                appState.admin.companyName = comp; appState.admin.companyLogo = draftCompanyLogo || '';
+                currentUser.username = u; currentUser.password = ''; currentUser.fullName = f; currentUser.phone = ph;
+                currentUser.companyName = comp; currentUser.companyLogo = draftCompanyLogo || '';
+                document.getElementById('adminPasswordInput').value = '';
+                document.getElementById('adminCurrentPasswordInput').value = '';
+                persistAuthSession(); updateCurrentUserHeaderBadge(); await saveToCloud();
+                showToast('تم تحديث بيانات المدير الأساسي والشركة.', '👑');
+            } catch (error) { showToast(error.message || 'تعذر تحديث بيانات المدير الأساسي.', '⚠️'); }
         }
 
         function renderSubUserWorkshopsCheckboxes(selectedIds = []) {
@@ -7653,6 +7516,8 @@ button:focus-visible, a:focus-visible {
 
             document.getElementById('subUsername').value = '';
             document.getElementById('subPassword').value = '';
+            document.getElementById('subPassword').required = true;
+            document.getElementById('subPassword').placeholder = '12 محرفاً على الأقل';
             document.getElementById('subFullName').value = '';
             document.getElementById('subPhone').value = '';
 
@@ -7688,7 +7553,9 @@ button:focus-visible, a:focus-visible {
             handleAccountRoleTypeChange();
 
             document.getElementById('subUsername').value = sub.username;
-            document.getElementById('subPassword').value = sub.password;
+            document.getElementById('subPassword').value = '';
+            document.getElementById('subPassword').required = false;
+            document.getElementById('subPassword').placeholder = 'اتركه فارغاً للإبقاء على الحالية';
             document.getElementById('subFullName').value = sub.fullName || '';
             document.getElementById('subPhone').value = sub.phone || '';
 
@@ -7711,75 +7578,56 @@ button:focus-visible, a:focus-visible {
             e.preventDefault();
             const isAnyManager = currentUser?.role === 'admin' || currentUser?.role === 'manager';
             if (!isAnyManager) return;
-
             const editIdx = parseInt(document.getElementById('subUserEditIndex').value, 10);
+            const existing = editIdx !== -1 ? appState.subUsers[editIdx] : null;
             const username = document.getElementById('subUsername').value.trim();
-            const password = document.getElementById('subPassword').value.trim();
+            const password = document.getElementById('subPassword').value;
             const fullName = document.getElementById('subFullName').value.trim();
             const phone = document.getElementById('subPhone').value.trim();
-
-            if (!username || !password) return;
-
-            const requestedRole = (currentUser.role === 'admin' && document.getElementById('subUserRoleSelect').value === 'manager')
-                ? 'manager'
-                : 'sub';
-
-            if (editIdx !== -1 && appState.subUsers[editIdx]?.role === 'manager' && currentUser.role !== 'admin') {
-                showToast('تعديل حساب مدير متاح حصراً للمدير الأساسي!', '🔒');
-                return;
+            if (!username || username.length < 2 || /[\s\x00-\x1f\x7f]/.test(username)) {
+                showToast('اسم الدخول يجب أن يكون محرفين على الأقل ومن دون مسافات.', '⚠️'); return;
             }
-
-            if (username === appState.admin.username || appState.subUsers.some((u, i) => i !== editIdx && u.username === username)) {
-                showToast('اسم المستخدم هذا موجود مسبقاً!', '⚠️');
-                return;
+            if ((!existing && password.length < 12) || (password && password.length < 12)) {
+                showToast('كلمة المرور الجديدة يجب أن تكون 12 محرفاً على الأقل.', '⚠️'); return;
             }
-
-            const allowedWorkshops = requestedRole === 'manager'
-                ? []
-                : Array.from(document.querySelectorAll('.sub-ws-checkbox:checked')).map(cb => cb.value);
-
-            const permissions = requestedRole === 'manager'
-                ? getFullManagerPermissionsObj()
-                : {
-                    addEditTx: document.getElementById('permAddEditTx').checked,
-                    deleteTx: document.getElementById('permDeleteTx').checked,
-                    addWs: document.getElementById('permAddWs').checked,
-                    editWs: document.getElementById('permEditWs').checked,
-                    toggleWs: document.getElementById('permToggleWs').checked,
-                    deleteWs: document.getElementById('permDeleteWs').checked,
-                    printExport: document.getElementById('permPrintExport').checked,
-                    useOwnPrintInfo: document.getElementById('permUseOwnPrintInfo').checked,
-                    editOwnProfile: document.getElementById('permEditOwnProfile').checked,
-                    manageCats: document.getElementById('permManageCats').checked,
-                    manageProfessionCats: document.getElementById('permManageProfessionCats').checked,
-                    filesView: document.getElementById('permFilesView').checked,
-                    filesDownload: document.getElementById('permFilesDownload').checked,
-                    filesUpload: document.getElementById('permFilesUpload').checked,
-                    filesDelete: document.getElementById('permFilesDelete').checked,
-                    filesManageCats: document.getElementById('permFilesManageCats').checked
-                };
-
-            const subObj = {
-                username,
-                password,
-                fullName,
-                phone,
-                role: requestedRole,
-                allowedWorkshops,
-                filesWorkshops: requestedRole === 'manager' ? null : readSubUserFilesWsSelection(),
-                permissions
+            if (existing && !existing.memberId) { showToast('تعذر تحديد معرّف الحساب السحابي.', '⚠️'); return; }
+            const requestedRole = (currentUser.role === 'admin' && document.getElementById('subUserRoleSelect').value === 'manager') ? 'manager' : 'sub';
+            if (existing && existing.role === 'manager' && currentUser.role !== 'admin') {
+                showToast('تعديل حساب مدير متاح حصراً للمدير الأساسي!', '🔒'); return;
+            }
+            const allowedWorkshops = requestedRole === 'manager' ? [] : Array.from(document.querySelectorAll('.sub-ws-checkbox:checked')).map(cb => cb.value);
+            const permissions = requestedRole === 'manager' ? getFullManagerPermissionsObj() : {
+                addEditTx:document.getElementById('permAddEditTx').checked,
+                deleteTx:document.getElementById('permDeleteTx').checked,
+                addWs:document.getElementById('permAddWs').checked,
+                editWs:document.getElementById('permEditWs').checked,
+                toggleWs:document.getElementById('permToggleWs').checked,
+                deleteWs:document.getElementById('permDeleteWs').checked,
+                printExport:document.getElementById('permPrintExport').checked,
+                useOwnPrintInfo:document.getElementById('permUseOwnPrintInfo').checked,
+                editOwnProfile:document.getElementById('permEditOwnProfile').checked,
+                manageCats:document.getElementById('permManageCats').checked,
+                manageProfessionCats:document.getElementById('permManageProfessionCats').checked,
+                filesView:document.getElementById('permFilesView').checked,
+                filesDownload:document.getElementById('permFilesDownload').checked,
+                filesUpload:document.getElementById('permFilesUpload').checked,
+                filesDelete:document.getElementById('permFilesDelete').checked,
+                filesManageCats:document.getElementById('permFilesManageCats').checked
             };
-
-            if (editIdx === -1) {
-                appState.subUsers.push(subObj);
-            } else {
-                appState.subUsers[editIdx] = subObj;
-            }
-
-            resetSubUserForm();
-            renderSubUsersList();
-            await saveToCloud();
-            showToast(requestedRole === 'manager' ? 'تم حفظ حساب المدير في السحابة بنجاح' : 'تم حفظ بيانات المستخدم الفرعي في السحابة', '👥');
+            const payload = {
+                username, fullName:fullName || username, phone, role:requestedRole, allowedWorkshops,
+                filesWorkshops:requestedRole === 'manager' ? null : readSubUserFilesWsSelection(), permissions,
+                ...(password ? {password} : {})
+            };
+            try {
+                const api = window.neonClient.legacyMembers();
+                if (existing) await api.update(existing.memberId,payload);
+                else await api.create(payload);
+                resetSubUserForm();
+                await fetchFromCloud(false);
+                renderSubUsersList();
+                showToast(requestedRole === 'manager' ? 'تم حفظ حساب المدير السحابي.' : 'تم حفظ حساب المستخدم وصلاحياته السحابية.', '👥');
+            } catch (error) { showToast(error.message || 'تعذر حفظ الحساب السحابي.', '⚠️'); }
         }
 
         function deleteSubUser(idx) {
@@ -7830,8 +7678,8 @@ button:focus-visible, a:focus-visible {
                                 }
                                 <span class="text-sm font-black text-indigo-950">${escapeHtml(u.username)}</span>
                                 ${u.fullName ? `<span class="text-xs font-bold text-slate-600">(${escapeHtml(u.fullName)})</span>` : ''}
+                                ${u.passwordResetRequired ? `<span class="text-[10px] font-black text-amber-700">تحتاج تعيين كلمة مرور</span>` : ''}
                                 ${u.phone ? `<span class="text-xs font-bold text-teal-700" dir="ltr">📱 ${escapeHtml(u.phone)}</span>` : ''}
-                                <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-mono">كلمة المرور: ${escapeHtml(u.password)}</span>
                             </div>
                             <div class="flex flex-wrap gap-1.5">
                                 ${badges.map(b => `<span class="px-2 py-0.5 rounded-full ${isCoMgr ? 'bg-amber-100 text-amber-900' : 'bg-indigo-50 text-indigo-800'} text-[10px] font-extrabold">${b}</span>`).join('')}
@@ -8113,28 +7961,34 @@ button:focus-visible, a:focus-visible {
                 const rawSession = sessionStorage.getItem(AUTH_SESSION_KEY);
                 if (!rawSession) return;
                 const parsed = JSON.parse(rawSession);
-                if (!parsed || !parsed.refreshToken || !parsed.uid) return;
-                firebaseAuthSession = { refreshToken: parsed.refreshToken, uid: parsed.uid, email: parsed.email || '', idToken: '', expiresAt: 0 };
-                await ensureFirebaseAuth(true);
-                if (firebaseAuthSession.uid !== parsed.uid) throw new Error('تغيّرت هوية الحساب.');
-                if (firebaseAuthSession.uid !== ADMIN_FIREBASE_UID) throw new Error('هذا الحساب ليس حساب المدير المعتمد.');
+                const client = await getNeonClient();
+                const snapshot = await client.refreshMe();
+                if (parsed.organizationId) client.selectOrganization(parsed.organizationId);
+                else if (!client.selectedOrganization() && snapshot.organizations.length)
+                    client.selectOrganization(snapshot.organizations[0].organization_id);
+                if (!client.selectedOrganization()) throw new Error('لا توجد شركة نشطة لهذا الحساب.');
+                applyNeonUserContext();
                 const loaded = await fetchFromCloud(false);
                 if (!loaded && !hasFetchedInitialCloud) throw new Error('تعذر تحميل بيانات الموقع.');
                 activeWorkshopId = parsed.activeWorkshopId || null;
-                currentUser = {
-                    role: 'admin', username: appState.admin.username || 'admin', password: '',
-                    fullName: appState.admin.fullName || '', phone: appState.admin.phone || '',
-                    companyName: appState.admin.companyName || '', companyLogo: appState.admin.companyLogo || '',
-                    permissions: getFullManagerPermissionsObj(), allowedWorkshops: 'ALL'
-                };
+                applyNeonUserContext();
                 enterApplication();
             } catch (e) { clearAuthSession(); }
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
-            applyCloudProjectEndpoint(FIREBASE_PROJECT_ID, false);
+            applyCloudProjectEndpoint(CLOUD_PROJECT_ID, false);
             updateCloudStatusUI(false, 'سجّل الدخول للاتصال الآمن بالسحابة');
             await restoreSessionIfAvailable();
+        });
+    </script>
+
+    <script type="module">
+        import { createNeonClient } from './neon-client.js';
+        const apiBase = window.WARSHAT_API_BASE;
+        window.neonClientReady = Promise.resolve().then(() => {
+            window.neonClient = createNeonClient({ apiBase, fetchImpl: window.__warshatNativeFetch || fetch });
+            return window.neonClient;
         });
     </script>
 
@@ -9795,27 +9649,9 @@ function exportProfessionLedgerExcelLegacy(){
     };
 
     /* =====================================================================
-       2) استعادة كلمة المرور برمز استرداد
+       2) استعادة كلمة المرور برمز سحابي أحادي الاستخدام
        ===================================================================== */
-    var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    function genCode() {
-        var arr = new Uint32Array(16);
-        (window.crypto || window.msCrypto).getRandomValues(arr);
-        var raw = ''; for (var i = 0; i < 16; i++) raw += ALPHA[arr[i] % 32];
-        return raw.match(/.{4}/g).join('-');
-    }
-    function normCode(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-    function hashCode(salt, code) { return sha256Hex(salt + ':' + normCode(code)); }
-    function newRecovery() {
-        var saltArr = new Uint8Array(12); crypto.getRandomValues(saltArr);
-        var salt = Array.prototype.map.call(saltArr, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
-        var code = genCode();
-        return { code: code, rec: { s: salt, h: hashCode(salt, code) } };
-    }
-    function saveAfterAuth() {
-        var emptyAll = (!appState.workshops || appState.workshops.length === 0) && (!appState.deletedWorkshops || appState.deletedWorkshops.length === 0);
-        return saveToCloud(null, null, emptyAll);
-    }
+    function normCode(c) { return String(c || '').toUpperCase().replace(/[^A-F0-9]/g, ''); }
     function downloadText(name, text) {
         var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
         var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -9827,10 +9663,11 @@ function exportProfessionLedgerExcelLegacy(){
     }
 
     window.openRecoveryCodeModal = function () {
-        var has = !!(appState.admin && appState.admin.recovery && appState.admin.recovery.h);
+        if (!currentUser || currentUser.role !== 'admin') { showToast('هذه الميزة للمدير الأساسي فقط', 'ℹ️'); return; }
+        var has = currentUser.hasRecoveryCode === true;
         $('recoveryStatus').innerHTML = has
-            ? '<span class="text-emerald-700">✓ رمز الاستعادة مفعّل.</span> يمكنك إنشاء رمز جديد، وعندها يبطل الرمز القديم.'
-            : '<span class="text-amber-700">لم يتم إنشاء رمز استعادة بعد.</span> أنشئ واحداً الآن واحتفظ به بمكان آمن.';
+            ? '<span class="text-emerald-700">✓ يوجد رمز استعادة محفوظ بشكل مشفّر.</span> إنشاء رمز جديد سيبطل الرمز السابق.'
+            : '<span class="text-amber-700">لم يتم إنشاء رمز استعادة بعد.</span> أنشئ واحداً الآن واحتفظ به خارج الموقع.';
         $('recoveryAuthPass').value = '';
         $('recoveryError').classList.add('hidden');
         $('recoveryGenArea').classList.remove('hidden');
@@ -9839,100 +9676,65 @@ function exportProfessionLedgerExcelLegacy(){
     };
     window.generateRecoveryCode = async function () {
         var err = $('recoveryError'); err.classList.add('hidden');
-        if (!currentUser || currentUser.role !== 'admin') { err.textContent = 'هذه الميزة للمدير الأساسي فقط'; err.classList.remove('hidden'); return; }
-        if (!window.__pwMatches(String(appState.admin.password || '').trim(), $('recoveryAuthPass').value.trim())) { err.textContent = 'كلمة مرور المدير غير صحيحة'; err.classList.remove('hidden'); return; }
+        if (!currentUser || currentUser.role !== 'admin' || !window.neonClient) { err.textContent = 'تعذر التحقق من جلسة الحساب.'; err.classList.remove('hidden'); return; }
+        var password = $('recoveryAuthPass').value;
+        if (!password) { err.textContent = 'أدخل كلمة المرور الحالية.'; err.classList.remove('hidden'); return; }
         var btn = $('btnGenerateRecovery'); btn.disabled = true;
-        var prev = appState.admin.recovery;
-        var nr = newRecovery();
-        appState.admin.recovery = nr.rec;
-        try { window.__auditPush('edit', 'الأمان', 'إنشاء رمز استعادة كلمة المرور'); } catch (e) {}
-        var ok = false;
-        try { ok = await saveAfterAuth(); } catch (e) { ok = false; }
-        btn.disabled = false;
-        if (!ok) {
-            appState.admin.recovery = prev || null;
-            err.textContent = 'تعذر حفظ الرمز بالسحابة. تحقق من الاتصال وحاول مجدداً.'; err.classList.remove('hidden'); return;
-        }
-        $('recoveryCodeValue').textContent = nr.code;
-        $('recoveryGenArea').classList.add('hidden');
-        $('recoveryShowArea').classList.remove('hidden');
+        try {
+            var result = await window.neonClient.createRecoveryCode(password);
+            $('recoveryCodeValue').textContent = result.recoveryCode;
+            currentUser.hasRecoveryCode = true;
+            $('recoveryStatus').innerHTML = '<span class="text-emerald-700">✓ تم إنشاء رمز جديد. احفظه الآن؛ لن يظهر مرة ثانية.</span>';
+            $('recoveryGenArea').classList.add('hidden');
+            $('recoveryShowArea').classList.remove('hidden');
+            $('recoveryAuthPass').value = '';
+        } catch (e) {
+            err.textContent = e.message || 'تعذر إنشاء رمز الاستعادة.';
+            err.classList.remove('hidden');
+        } finally { btn.disabled = false; }
     };
     window.copyRecoveryCode = function () { copyText($('recoveryCodeValue').textContent).then(function () { showToast('تم نسخ الرمز', '✅'); }); };
     window.downloadRecoveryCode = function () {
         var code = $('recoveryCodeValue').textContent;
-        downloadText('رمز_استعادة_كلمة_المرور.txt', 'رمز استعادة كلمة المرور لنظام إدارة الورشات\r\n\r\n' + code + '\r\n\r\nتاريخ الإنشاء: ' + todayISO() + '\r\nاحتفظ بهذا الملف بمكان آمن. يُستخدم الرمز مرة واحدة من شاشة الدخول (نسيت كلمة المرور؟).');
+        downloadText('رمز_استعادة_الحساب.txt', 'رمز استعادة الحساب لنظام إدارة الورشات\r\n\r\n' + code + '\r\n\r\nتاريخ الإنشاء: ' + todayISO() + '\r\nالرمز أحادي الاستخدام وصالح لمدة 180 يوماً. احتفظ به بمكان آمن.');
     };
 
-    /* ---------- نسيت كلمة المرور (من شاشة الدخول) ---------- */
-    function fpLock() { try { return JSON.parse(localStorage.getItem('fp_lock') || '{}'); } catch (e) { return {}; } }
-    function fpSetLock(o) { try { localStorage.setItem('fp_lock', JSON.stringify(o)); } catch (e) {} }
-    window.openForgotPasswordModal = async function () {
-        var email = $('loginUsername') ? $('loginUsername').value.trim() : '';
-        if (!email) { showToast('أدخل بريدك الإلكتروني أولاً ثم اضغط نسيت كلمة المرور.', 'ℹ️'); return; }
-        try {
-            var response = await nativeFetch(`https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ requestType: 'PASSWORD_RESET', email: email })
-            });
-            var data = await response.json().catch(function () { return {}; });
-            if (!response.ok) throw new Error(data && data.error && data.error.message || 'تعذر إرسال رسالة الاستعادة.');
-            showToast('أرسلنا رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني.', '✅');
-        } catch (e) { showToast('تعذر إرسال رابط الاستعادة. تحقق من البريد وإعدادات Firebase.', '⚠️'); }
+    /* ---------- استعادة الحساب من شاشة الدخول ---------- */
+    window.openForgotPasswordModal = function () {
+        var identifier = $('loginUsername') ? $('loginUsername').value.trim() : '';
+        $('fpUsername').value = identifier;
+        $('fpCode').value = ''; $('fpNewPass').value = ''; $('fpNewPass2').value = '';
+        $('fpError').classList.add('hidden');
+        $('fpForm').classList.remove('hidden'); $('fpDoneArea').classList.add('hidden');
+        openModal('forgotPasswordModal');
     };
     window.submitForgotPassword = async function (e) {
         e.preventDefault();
         var err = $('fpError'), btn = $('fpSubmitBtn');
         function fail(msg) { err.textContent = msg; err.classList.remove('hidden'); }
         err.classList.add('hidden');
-        var lock = fpLock();
-        if (lock.until && Date.now() < lock.until) { fail('محاولات كثيرة خاطئة. حاول بعد ' + Math.ceil((lock.until - Date.now()) / 60000) + ' دقيقة.'); return; }
-        var user = $('fpUsername').value.trim(), code = $('fpCode').value, p1 = $('fpNewPass').value.trim(), p2 = $('fpNewPass2').value.trim();
-        if (!user || !normCode(code)) { fail('أدخل اسم المستخدم ورمز الاستعادة'); return; }
-        if (p1.length < 4) { fail('كلمة المرور الجديدة قصيرة (4 أحرف على الأقل)'); return; }
-        if (p1 !== p2) { fail('كلمتا المرور غير متطابقتين'); return; }
+        var identifier = $('fpUsername').value.trim();
+        var code = normCode($('fpCode').value);
+        var p1 = $('fpNewPass').value, p2 = $('fpNewPass2').value;
+        if (!identifier || !/^[A-F0-9]{32}$/.test(code)) { fail('أدخل البريد أو اسم الدخول ورمز الاستعادة الكامل.'); return; }
+        if (p1.length < 12) { fail('كلمة المرور الجديدة يجب أن تكون 12 محرفاً على الأقل.'); return; }
+        if (p1 !== p2) { fail('كلمتا المرور غير متطابقتين.'); return; }
+        if (!window.neonClient) { fail('تعذر الاتصال بخدمة الحسابات.'); return; }
         btn.disabled = true; var label = btn.innerHTML; btn.innerHTML = '<span class="pl-spin"></span>';
         try {
-            var loaded = await fetchFromCloud(false);
-            if (loaded !== true && !hasFetchedInitialCloud) { fail('تعذر الاتصال بالسحابة. تحقق من الإنترنت.'); return; }
-            var rec = appState.admin && appState.admin.recovery;
-            var okUser = String(appState.admin.username || '').trim().toLowerCase() === user.toLowerCase();
-            var okCode = !!(rec && rec.h && rec.s && hashCode(rec.s, code) === rec.h);
-            if (!okUser || !okCode) {
-                var n = (lock.n || 0) + 1;
-                fpSetLock(n >= 5 ? { n: 0, until: Date.now() + 5 * 60000 } : { n: n });
-                fail(!rec || !rec.h ? 'لم يتم إنشاء رمز استعادة لهذا النظام. اطلب المساعدة من الدعم.' : 'اسم المستخدم أو رمز الاستعادة غير صحيح');
-                return;
-            }
-            var prevPass = appState.admin.password, prevRec = appState.admin.recovery;
-            var nr = newRecovery();
-            appState.admin.password = window.__pwHash(p1);
-            appState.admin.recovery = nr.rec;
-            try { window.__auditPush('edit', 'الأمان', 'استعادة كلمة مرور المدير باستخدام رمز الاستعادة'); } catch (x) {}
-            var ok = false;
-            try { ok = await saveAfterAuth(); } catch (x) { ok = false; }
-            if (!ok) {
-                appState.admin.password = prevPass; appState.admin.recovery = prevRec;
-                fail('تعذر حفظ كلمة المرور الجديدة بالسحابة. حاول مجدداً.'); return;
-            }
-            fpSetLock({});
-            $('fpNewCode').textContent = nr.code;
-            window.__fpLogin = { u: appState.admin.username, p: p1 };
-            $('fpForm').classList.add('hidden');
-            $('fpDoneArea').classList.remove('hidden');
+            await window.neonClient.recoverAccount(identifier,code,p1);
+            $('fpForm').classList.add('hidden'); $('fpDoneArea').classList.remove('hidden');
         } catch (x) {
-            console.error(x); fail('حدث خطأ غير متوقع. حاول مجدداً.');
+            console.error(x); fail(x.message || 'تعذر استعادة الحساب. تحقق من البيانات وحاول مجدداً.');
         } finally { btn.disabled = false; btn.innerHTML = label; }
     };
-    window.fpCopyNewCode = function () { copyText($('fpNewCode').textContent).then(function () { showToast('تم نسخ الرمز الجديد', '✅'); }); };
-    window.fpDownloadNewCode = function () {
-        downloadText('رمز_استعادة_كلمة_المرور.txt', 'رمز استعادة كلمة المرور الجديد\r\n\r\n' + $('fpNewCode').textContent + '\r\n\r\nتاريخ الإنشاء: ' + todayISO() + '\r\n(الرمز القديم لم يعد صالحاً)');
-    };
     window.fpEnterNow = function () {
-        var c = window.__fpLogin; if (!c) { closeModal('forgotPasswordModal'); return; }
-        window.__fpLogin = null;
+        try { sessionStorage.removeItem(AUTH_SESSION_KEY); } catch (e) {}
         closeModal('forgotPasswordModal');
-        if (authenticateAgainstCloudState(c.u, c.p)) { persistAuthSession(c.u, c.p); enterApplication(); }
-        else { var lu = $('loginUsername'); if (lu) lu.value = c.u; showToast('تم تغيير كلمة المرور، سجّل الدخول بها', '✅'); }
+        var lu = $('loginUsername'), lp = $('loginPassword');
+        if (lu) lu.value = $('fpUsername').value.trim();
+        if (lp) { lp.value = ''; lp.focus(); }
+        showToast('تم تغيير كلمة المرور. سجّل الدخول بكلمة المرور الجديدة.', '✅');
     };
 
     /* =====================================================================
@@ -10001,49 +9803,7 @@ function exportProfessionLedgerExcelLegacy(){
 })();
 
 </script>
-<script>
-/* ===== تشفير كلمة مرور المدير (SHA-256 مملّح + 1500 دورة) — لا تُخزَّن نصاً بعد اليوم ===== */
-(function () {
-    'use strict';
-    var ITER = 1500; // توازن بين الأمان وسرعة الجوال
-    function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
-    function stretch(salt, pw) {
-        var h = window.__sha256Hex(salt + ':' + pw);
-        for (var i = 0; i < ITER; i++) h = window.__sha256Hex(h + salt + pw);
-        return h;
-    }
-    window.__pwHash = function (pw) { var salt = rnd(12); return 'h1$' + salt + '$' + stretch(salt, String(pw)); };
-    window.__pwMatches = function (stored, typed) {
-        stored = String(stored == null ? '' : stored).trim();
-        typed = String(typed == null ? '' : typed);
-        if (stored.indexOf('h1$') === 0) {
-            var parts = stored.split('$');
-            if (parts.length !== 3) return false;
-            return stretch(parts[1], typed) === parts[2];
-        }
-        return stored === typed; // كلمة مرور قديمة (نص) — تُحوَّل تلقائياً بعد أول دخول ناجح
-    };
-    // بعد دخول المدير بكلمة مرور قديمة: نحفظ نسخة مشفّرة بالسحابة بدل النص
-    var _enter = window.enterApplication;
-    if (typeof _enter === 'function') {
-        window.enterApplication = function () {
-            var r = _enter.apply(this, arguments);
-            try {
-                var pw = window.__pwPending;
-                if (pw && typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'admin') {
-                    window.__pwPending = null;
-                    var before = appState.admin.password;
-                    appState.admin.password = window.__pwHash(pw);
-                    Promise.resolve(saveToCloud()).then(function (ok) {
-                        if (ok === false) appState.admin.password = before; // فشل الحفظ: نعيد المحاولة بالدخول القادم
-                    }).catch(function () { appState.admin.password = before; });
-                }
-            } catch (e) { console.warn('pw migrate skipped', e); }
-            return r;
-        };
-    }
-})();
-</script>
+
 <script>
 /* ===== إرسال كشف الكيّال عبر واتساب كملف PDF ===== */
 (function () {
@@ -10170,17 +9930,13 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         </div>
         <div class="p-4 space-y-4 overflow-y-auto flex-1 text-xs font-bold">
             <section class="rounded-2xl border-2 border-slate-200 p-3 space-y-2">
-                <div class="font-black text-sm text-indigo-950">1) حساب Google Drive</div>
-                <p class="text-[11px] text-slate-500 leading-relaxed">الصق رابط نشر الخادم (Apps Script). يتحقق الخادم من حساب المدير عبر Firebase تلقائياً؛ لا توجد كلمة سر ثابتة مخزنة بالموقع.</p>
-                <input id="stoUrl" type="text" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 focus:border-indigo-500 outline-none text-xs">
-                <div class="flex gap-2">
-                    <button type="button" onclick="stoTest()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black">اختبار الاتصال</button>
-                    <button type="button" onclick="stoSave()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black">💾 حفظ</button>
-                </div>
+                <div class="font-black text-sm text-indigo-950">1) بوابة Google Drive الآمنة</div>
+                <p class="text-[11px] text-slate-500 leading-relaxed">يُضبط رابط Apps Script ومفتاح الربط داخل إعدادات الخادم فقط. لا يُحفظ أي رابط أو مفتاح سري داخل المتصفح.</p>
+                <button type="button" onclick="stoTest()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black">اختبار الاتصال والرفع والتنزيل</button>
             </section>
             <section class="rounded-2xl border-2 border-slate-200 p-3 space-y-2">
-                <div class="font-black text-sm text-indigo-950">2) تحرير مساحة Firebase</div>
-                <p class="text-[11px] text-slate-500 leading-relaxed">انقل الملفات المخزنة حالياً بـ Firebase إلى Drive (يحتاج ربط Drive).</p>
+                <div class="font-black text-sm text-indigo-950">2) تحرير مساحة قاعدة البيانات</div>
+                <p class="text-[11px] text-slate-500 leading-relaxed">انقل الملفات المخزنة حالياً داخل قاعدة البيانات إلى Google Drive لتقليل استهلاك مساحة Neon.</p>
                 <button type="button" onclick="stoMigrateFiles()" class="w-full py-2.5 rounded-xl bg-indigo-100 hover:bg-indigo-600 hover:text-white text-indigo-900 font-black transition">نقل الملفات إلى Drive</button>
             </section>
         </div>
@@ -10192,7 +9948,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const FILES_COLLECTION = 'workshops_files_store';
     const CHUNK_RAW = 512 * 1024;      // كل قطعة ~700KB داخل مستند Firestore (الحد 1MB)
     const MAX_FILE_MB = 25;
-    const SAFE_TOTAL_BYTES = 900 * 1024 * 1024; // نترك ~100MB محجوزة دائماً لبيانات الحسابات
+    const SAFE_TOTAL_BYTES = 700 * 1024 * 1024; // نحتفظ بمساحة احتياطية لبيانات المحاسبة والفهارس ضمن حد Neon المجاني
 
     // ---------- حساب المساحة المستخدمة للملفات ----------
     const storedBytes = (size) => Math.ceil((Number(size) || 0) / 3) * 4 + 600; // base64 + هامش المستند
@@ -10355,7 +10111,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         try { await DR.ensure(); } catch (e) {}
         if (DR.ready()) {
             const wsx = (appState.workshops || []).find(w => w.id === wsId);
-            const id = await DR.uploadFile(wsx ? wsx.name : String(wsId), file, label || 'رفع');
+            const id = await DR.uploadFile(wsId, file, label || 'رفع');
             return { store: 'drive', driveId: id };
         }
         const key = newId('fb');
@@ -10372,15 +10128,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                 setStatus(`${label} (${Math.round(((i + 1) / total) * 100)}%)`, (i + 1) / total);
             }
         } catch (e) {
-            deleteBlob(key, total);
+            deleteBlob(key, total, wsId);
             throw e;
         }
         return { store: 'fs', blobKey: key, chunks: total };
     }
-    async function deleteBlob(key, chunks) {
+    async function deleteBlob(key, chunks, wsId) {
         if (key && typeof key === 'object') {
-            if (key.store === 'drive') { try { await DR.ensure(); } catch (e) {} if (key.driveId && DR.ready()) await DR.del(key.driveId); return; }
-            return deleteBlob(key.blobKey, key.chunks);
+            if (key.store === 'drive') { try { await DR.ensure(); } catch (e) {} if (key.driveId && DR.ready()) await DR.del(key.driveId, wsId); return; }
+            return deleteBlob(key.blobKey, key.chunks, wsId);
         }
         for (let i = 0; i < (chunks || 0); i++) await fsDelete(`blob_${key}_${i}`);
     }
@@ -10594,7 +10350,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                 });
                 if (ok) {
                     st.editingCat = null;
-                    for (const f of (removed.files || [])) await deleteBlob(f);
+                    for (const f of (removed.files || [])) await deleteBlob(f, wsId);
                     toast('تم حذف التصنيف', '🗑');
                 }
             });
@@ -10622,6 +10378,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
     async function addFiles(catId, files) {
         const wsId = st.wsId;
+        await DR.ensure();
         await runBusy('جاري الرفع...', async () => {
             let count = 0;
             for (const file of files) {
@@ -10635,7 +10392,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                     if (!c) return false;
                     c.files.push(meta);
                 });
-                if (!ok) { await deleteBlob(blob); toast('التصنيف لم يعد موجوداً', '⚠️'); return; }
+                if (!ok) { await deleteBlob(blob, wsId); toast('التصنيف لم يعد موجوداً', '⚠️'); return; }
                 count++;
             }
             if (count) toast(count > 1 ? `تم رفع ${count} ملفات` : 'تم رفع الملف', '📁');
@@ -10658,8 +10415,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                 old = { store: f.store, driveId: f.driveId, blobKey: f.blobKey, chunks: f.chunks };
                 Object.assign(f, { name: file.name, size: file.size, mime: file.type || '', store: blob.store || 'fs', driveId: blob.driveId || null, blobKey: blob.blobKey || null, chunks: blob.chunks || 0, updatedAt: Date.now(), by: whoAmI() });
             });
-            if (!ok) { await deleteBlob(blob); toast('الملف لم يعد موجوداً', '⚠️'); return; }
-            if (old) await deleteBlob(old);
+            if (!ok) { await deleteBlob(blob, wsId); toast('الملف لم يعد موجوداً', '⚠️'); return; }
+            if (old) await deleteBlob(old, wsId);
             toast('تم استبدال الملف', '⇄');
         });
     }
@@ -10689,7 +10446,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                     if (i < 0) return false;
                     removed = c.files.splice(i, 1)[0];
                 });
-                if (ok && removed) { await deleteBlob(removed); toast('تم حذف الملف', '🗑'); }
+                if (ok && removed) { await deleteBlob(removed, wsId); toast('تم حذف الملف', '🗑'); }
             });
         });
     };
@@ -10754,7 +10511,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         if (!wsId) return;
         try {
             const idx = await loadIndex(wsId);
-            for (const c of idx.cats) for (const f of (c.files || [])) await deleteBlob(f);
+            for (const c of idx.cats) for (const f of (c.files || [])) await deleteBlob(f, wsId);
             await fsDelete('idx_' + wsId);
             refreshFilesUsage();
         } catch (e) { console.warn('purge files', e); }
@@ -10782,99 +10539,62 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         cfg: null, loadedAt: 0,
         async ensure(force) {
             if (this.cfg !== null && !force && Date.now() - this.loadedAt < 5 * 60 * 1000) return this.cfg;
+            this.cfg = { ready:false, folder:'' }; this.loadedAt = Date.now();
             try {
-                const d = await fsGet('config_storage');
-                const p = d && d.fields && d.fields.payload ? JSON.parse(d.fields.payload.stringValue || '{}') : {};
-                this.cfg = { url: String(p.url || '').trim() };
-            } catch (e) { if (this.cfg === null) this.cfg = { url: '' }; }
-            this.loadedAt = Date.now();
+                const result = await this.call('ping');
+                this.cfg = { ready:true, folder:String(result.folder || '') };
+            } catch (e) { this.cfg = { ready:false, folder:'' }; }
             return this.cfg;
         },
-        ready() { return !!(this.cfg && this.cfg.url && firebaseAuthSession && firebaseAuthSession.refreshToken); },
-        async save(url) {
-            await fsPatch('config_storage', { payload: { stringValue: JSON.stringify({ url }) }, updatedAt: { integerValue: String(Date.now()) } });
-            this.cfg = { url }; this.loadedAt = Date.now();
-        },
-        async call(a, payload) {
-            if (!this.ready()) { const er = new Error('Google Drive غير مضبوط'); er.drive = true; throw er; }
-            const idToken = await ensureFirebaseAuth();
-            // Apps Script ContentService redirects cross-origin responses, which fetch cannot read reliably.
-            // Submit through a hidden iframe and receive the authenticated result via postMessage instead.
-            const nonce = (crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + Math.random().toString(36).slice(2));
-            const frame = document.createElement('iframe');
-            frame.name = 'drive_bridge_' + nonce.replace(/[^a-zA-Z0-9]/g, '');
-            frame.style.display = 'none'; frame.setAttribute('aria-hidden', 'true');
-            const form = document.createElement('form');
-            form.method = 'POST'; form.action = this.cfg.url; form.target = frame.name; form.style.display = 'none';
-            const field = document.createElement('input'); field.type = 'hidden'; field.name = 'payload';
-            field.value = JSON.stringify(Object.assign({ idToken, a, bridgeNonce: nonce }, payload || {}));
-            form.appendChild(field);
-            document.body.append(frame, form);
-            try {
-                const j = await new Promise((resolve, reject) => {
-                    let settled = false;
-                    const finish = (err, value) => {
-                        if (settled) return; settled = true;
-                        window.removeEventListener('message', onMessage);
-                        clearTimeout(timer);
-                        err ? reject(err) : resolve(value);
-                    };
-                    const onMessage = (event) => {
-                        if (!event.data || event.data.type !== 'WORKSHOPS_DRIVE_BRIDGE' || event.data.nonce !== nonce) return;
-                        finish(null, event.data.result);
-                    };
-                    const timer = setTimeout(() => finish(new Error('لم يصل رد من Google Apps Script خلال 30 ثانية.')), 30000);
-                    window.addEventListener('message', onMessage);
-                    form.submit();
-                });
-                if (!j || !j.ok) { const er = new Error((j && j.err) || 'رد غير صالح من الخادم'); er.drive = true; throw er; }
-                return j;
-            } catch (e) {
-                if (!e.drive) e.drive = true;
-                throw e;
-            } finally {
-                form.remove(); frame.remove();
+        ready() { return !!(this.cfg && this.cfg.ready && window.neonClient && window.neonClient.isAuthenticated()); },
+        async call(action, payload) {
+            if (!window.neonClient || !window.neonClient.isAuthenticated()) {
+                const er = new Error('سجّل الدخول إلى الحساب السحابي أولاً'); er.drive = true; throw er;
             }
+            try {
+                return await window.neonClient.api('/api/drive', { method:'POST', body:Object.assign({ action }, payload || {}) });
+            } catch (e) { if (!e.drive) e.drive = true; throw e; }
         },
-        // رفع مقطّع (4MB لكل دفعة) → يرجع معرّف الملف على Drive
-        async uploadFile(wsName, file, label) {
-            const CH = 4 * 1024 * 1024, mime = file.type || 'application/octet-stream';
-            const init = await this.call('init', { ws: wsName, name: file.name, mime, size: file.size });
+        // رفع مقطّع (1MB لكل دفعة)؛ رابط جلسة Drive يبقى داخل Worker ولا يصل للمتصفح.
+        async uploadFile(wsId, file, label) {
+            const CH = 1024 * 1024, mime = file.type || 'application/octet-stream';
+            const init = await this.call('init', { wsId, name:file.name, mime, size:file.size });
             if (init.done) return init.id;
+            if (!init.sessionId) throw new Error('لم يتم إنشاء جلسة الرفع');
             let start = 0, id = null;
             while (start < file.size) {
                 const end = Math.min(file.size, start + CH);
                 const b64 = await readSliceB64(file.slice(start, end));
-                let res = null, lastErr = null;
-                for (let t = 0; t < 3 && !res; t++) {
-                    try { res = await this.call('chunk', { session: init.session, start, size: file.size, mime, data: b64 }); }
-                    catch (e) { lastErr = e; await sleep(1500 * (t + 1)); }
+                let result = null, lastError = null;
+                for (let attempt = 0; attempt < 3 && !result; attempt++) {
+                    try { result = await this.call('chunk', { sessionId:init.sessionId, start, size:file.size, mime, data:b64 }); }
+                    catch (error) { lastError = error; await sleep(1200 * (attempt + 1)); }
                 }
-                if (!res) throw lastErr;
+                if (!result) throw lastError || new Error('تعذر رفع دفعة الملف');
                 start = end;
                 setStatus(`${label} (${Math.round((start / file.size) * 100)}%)`, start / file.size);
-                if (res.done) id = res.id;
+                if (result.done) id = result.id;
             }
-            if (!id) { const er = new Error('لم يكتمل الرفع'); er.drive = true; throw er; }
+            if (!id) throw new Error('لم يكتمل الرفع');
             return id;
         },
-        // تنزيل مقطّع (5MB لكل دفعة)
+        // تنزيل مقطّع (1MB لكل دفعة).
         async downloadBlob(id, mime, onProgress) {
             const parts = []; let start = 0, size = null;
             do {
-                const j = await this.call('read', { id, start, len: 5 * 1024 * 1024 });
-                size = j.size;
-                const bytes = j.data ? b64ToBytes(j.data) : new Uint8Array(0);
+                const result = await this.call('read', { id, start, len:1024*1024 });
+                size = Number(result.size) || 0;
+                const bytes = result.data ? b64ToBytes(result.data) : new Uint8Array(0);
                 if (bytes.length) parts.push(bytes);
                 start += bytes.length;
-                if (onProgress && size) onProgress(Math.min(1, start / size));
+                if (onProgress && size) onProgress(Math.min(1,start/size));
                 if (!bytes.length) break;
             } while (start < size);
-            return new Blob(parts, { type: mime || 'application/octet-stream' });
+            return new Blob(parts,{type:mime || 'application/octet-stream'});
         },
-        async del(id) { try { await this.call('del', { id }); } catch (e) {} },
-        async has(ids) { if (!ids.length) return {}; return (await this.call('has', { ids })).map || {}; },
-        async copy(id, wsName) { return (await this.call('copy', { id, ws: wsName })).id; }
+        async del(id,wsId) { try { await this.call('del',{id,wsId}); } catch (e) { console.warn('Drive delete',e); } },
+        async has(ids) { const map = {}; for (let i = 0; i < ids.length; i += 100) Object.assign(map,(await this.call('has',{ids:ids.slice(i,i+100)})).map || {}); return map; },
+        async copy(id,targetWsId) { return (await this.call('copy',{id,targetWsId})).id; }
     };
     window.DriveStore = DR;
 
@@ -10892,10 +10612,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     window.openStorageModal = async function () {
         if (!stoIsAdmin()) { toast('هذه الإعدادات للمدير فقط', '🔒'); return; }
         await DR.ensure(true);
-        $s('stoUrl').value = DR.cfg.url || '';
-        $s('stoInfo').textContent = DR.ready() ? 'مفعّل: الملفات الجديدة تُحفظ على Google Drive.' : 'غير مفعّل: الملفات تُحفظ بـ Firebase (مساحة محدودة).';
-        stoSay('');
-        openModal('storageModal');
+        $s('stoInfo').textContent = DR.ready() ? 'مفعّل: الملفات الجديدة تُحفظ على Google Drive عبر الخادم.' : 'غير متصل: ستُستخدم مساحة Neon المحدودة للملفات الصغيرة.';
+        stoSay(''); openModal('storageModal');
     };
     window.closeStorageModal = function () { if (stoBusy) { toast('انتظر انتهاء العملية الجارية', '⏳'); return; } closeModal('storageModal'); };
     async function stoRun(label, fn) {
@@ -10905,38 +10623,23 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         catch (e) { console.error(e); toast(e && e.drive ? ('Google Drive: ' + e.message) : ((e && e.message) || 'حدث خطأ'), '⚠️'); }
         finally { stoBusy = false; stoSay(''); }
     }
-    function readInputs() {
-        const url = $s('stoUrl').value.trim();
-        if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(url)) { toast('الرابط يجب أن يكون رابط نشر Apps Script وينتهي بـ /exec', '⚠️'); return null; }
-        return { url };
-    }
-    window.stoSave = function () {
-        const v = readInputs(); if (!v) return;
-        stoRun('جاري الحفظ...', async () => {
-            await DR.save(v.url);
-            $s('stoInfo').textContent = 'مفعّل: الملفات الجديدة تُحفظ على Google Drive.';
-            toast('تم حفظ إعدادات Drive', '✅');
-        });
-    };
     window.stoTest = function () {
-        const v = readInputs(); if (!v) return;
         stoRun('جاري اختبار الاتصال...', async () => {
-            const old = DR.cfg; DR.cfg = { url: v.url };
-            try {
-                const p = await DR.call('ping');
-                // اختبار خفيف: 256KB فقط بعد نجاح ping، ثم قراءة الملف وحذفه
-                const data = new Uint8Array(256 * 1024); for (let i = 0; i < data.length; i += 4096) data[i] = i % 251;
-                const id = await DR.uploadFile('اختبار', new File([data], 'test.bin', { type: 'application/octet-stream' }), 'اختبار');
-                const back = await DR.downloadBlob(id, '', (f) => stoSay('اختبار القراءة', f));
-                await DR.del(id);
-                if (back.size !== data.length) throw new Error('حجم الملف المقروء مختلف (' + back.size + ')');
-                toast(`الاتصال سليم ✅ (رفع وقراءة ملف اختبار صغير نجحا) • المجلد: ${p.folder}`, '☁️');
-            } finally { DR.cfg = old; }
+            const p = await DR.ensure(true);
+            if (!p.ready) throw new Error('بوابة Drive غير متصلة. تحقق من إعدادات الخادم.');
+            const ws = (appState.workshops || []).find(w => !w.deleted) || (appState.workshops || [])[0];
+            if (!ws) { toast('الاتصال سليم • المجلد: ' + p.folder, '☁️'); return; }
+            const data = new Uint8Array(256 * 1024); for (let i = 0; i < data.length; i += 4096) data[i] = i % 251;
+            const id = await DR.uploadFile(ws.id, new File([data], 'drive-test.bin', { type:'application/octet-stream' }), 'اختبار');
+            const back = await DR.downloadBlob(id, '', f => stoSay('اختبار القراءة', f));
+            await DR.del(id);
+            if (back.size !== data.length) throw new Error('حجم الملف المقروء مختلف (' + back.size + ')');
+            toast(`الاتصال سليم • رفع وقراءة ملف اختبار نجحا • المجلد: ${p.folder}`, '☁️');
         });
     };
     window.stoMigrateFiles = function () {
         if (!DR.ready()) { toast('فعّل ربط Drive أولاً', '⚠️'); return; }
-        showCustomConfirm('نقل الملفات إلى Drive', 'سيتم نقل كل ملفات الورشات المخزنة بـ Firebase إلى Google Drive ثم حذفها من Firebase لتحرير المساحة. متابعة؟', () => {
+        showCustomConfirm('نقل الملفات إلى Drive', 'سيتم نقل الملفات المخزنة داخل قاعدة البيانات إلى Google Drive، ثم حذف النسخ القديمة بعد التأكد من نجاح النقل. متابعة؟', () => {
             stoRun('جاري نقل الملفات...', async () => {
                 let moved = 0, failed = 0;
                 const list = [...(appState.workshops || []), ...(appState.deletedWorkshops || [])];
@@ -10954,7 +10657,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                                 if (!t) return false;
                                 Object.assign(t, { store: 'drive', driveId: info.driveId, blobKey: null, chunks: 0 });
                             });
-                            if (ok) { await deleteBlob(old); moved++; } else await deleteBlob(info);
+                            if (ok) { await deleteBlob(old, ws.id); moved++; } else await deleteBlob(info, ws.id);
                         } catch (e) { console.warn(e); failed++; }
                     }
                 }
@@ -11011,7 +10714,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                     } else if (f.store === 'drive' && f.driveId) {
                         if (!DR.ready()) throw new Error('فعّل ربط Drive أولاً');
                         if (!alive[f.driveId]) throw new Error('الملف غير موجود على Drive — استورد ملفات ZIP');
-                        const newId = sameWs ? f.driveId : await DR.copy(f.driveId, tws ? tws.name : target);
+                        const newId = sameWs ? f.driveId : await DR.copy(f.driveId, target);
                         fields = { store: 'drive', driveId: newId, blobKey: null, chunks: 0 };
                     } else throw new Error('بايتات الملف غير موجودة بالنسخة');
                     let old = null;
@@ -11024,7 +10727,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                         if (ent) { if (ent.store === 'drive' ? ent.driveId !== fields.driveId : !!ent.blobKey) old = { store: ent.store, driveId: ent.driveId, blobKey: ent.blobKey, chunks: ent.chunks }; Object.assign(ent, base, fields); }
                         else cat.files.push(Object.assign({ id: f.id, uploadedAt: f.uploadedAt || Date.now(), by: f.by || '' }, base, fields));
                     });
-                    if (old) await deleteBlob(old);
+                    if (old) await deleteBlob(old, target);
                     restored++;
                 } catch (e) {
                     console.error('restore file failed', f.name, e);
@@ -11110,7 +10813,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                         if (ent) { old = { store: ent.store, driveId: ent.driveId, blobKey: ent.blobKey, chunks: ent.chunks }; Object.assign(ent, fields); }
                         else cat.files.push(Object.assign({ id: fm.id, uploadedAt: Date.now() }, fields));
                     });
-                    if (old) await deleteBlob(old);
+                    if (old) await deleteBlob(old, wsId);
                     ok++;
                 } catch (e) { console.error(e); failed.push(fm.name + (e && e.message ? ` (${e.message})` : '')); }
             }

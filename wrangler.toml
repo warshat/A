@@ -2,8 +2,14 @@ name = "warshat-cloud-api-v2"
 main = "worker-index.js"
 compatibility_date = "2026-12-15"
 compatibility_flags = ["nodejs_compat"]
+workers_dev = true
 
 [vars]
 SESSION_DAYS = "7"
 ALLOWED_ORIGINS = "https://warshat.github.io,https://warshat-cloud-api-v2.anass-star3.workers.dev"
-# Trigger first Cloudflare build
+
+# Configure these in Cloudflare Worker Settings > Variables and Secrets:
+# DATABASE_URL          (Secret)
+# BOOTSTRAP_SECRET      (Secret)
+# DRIVE_BRIDGE_URL      (Variable; Apps Script /exec URL)
+# DRIVE_BRIDGE_SECRET   (Secret; same value as Apps Script Script Property BRIDGE_SECRET)
