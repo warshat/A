@@ -998,19 +998,24 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
             (start !== Number(session.uploaded_bytes) && start + byteCount !== Number(session.uploaded_bytes)))
           return json(request, env, { error:"Upload chunk range is out of sequence" }, 409);
         const result = await callDrive('chunk',{session:session.session_url,start,size,mime:session.mime_type,data});
-        if (result.done && result.id) {
+        const nextStart = Number(result.nextStart);
+        const done = result.done === true;
+        if (!Number.isSafeInteger(nextStart) || nextStart < 0 || nextStart > size ||
+            (done ? (!result.id || nextStart !== size) : nextStart <= start))
+          return json(request, env, { error:"Drive returned an invalid upload offset" }, 502);
+        if (done) {
           await sql.transaction([
             sql`UPDATE drive_upload_sessions SET uploaded_bytes=${size},completed_at=NOW(),drive_file_id=${result.id}
-              WHERE id=${session.id} AND organization_id=${organizationId}`,
+              WHERE id=${session.id} AND organization_id=${organizationId} AND completed_at IS NULL`,
             sql`INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
               VALUES (${organizationId},${session.workshop_id},${session.folder_name},${result.id},${session.file_name},${session.mime_type},${size},${actor.user_id})
               ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`,
           ]);
         } else {
-          await sql`UPDATE drive_upload_sessions SET uploaded_bytes=GREATEST(uploaded_bytes,${start + byteCount})
-            WHERE id=${session.id} AND organization_id=${organizationId}`;
+          await sql`UPDATE drive_upload_sessions SET uploaded_bytes=GREATEST(uploaded_bytes,${nextStart})
+            WHERE id=${session.id} AND organization_id=${organizationId} AND completed_at IS NULL`;
         }
-        return json(request, env, {ok:true,done:result.done===true,id:result.id || null});
+        return json(request, env, {ok:true,done,id:result.id || null,nextStart});
       }
       if (action === 'read') {
         if (!can('download')) return json(request, env, { error:"File download permission denied" }, 403);

@@ -19,7 +19,7 @@ function doPost(e) {
     if (!expected || !safeEqual_(String(q.bridgeSecret || ''), expected))
       return out_({ ok:false, err:'غير مصرح' });
     switch (q.a) {
-      case 'ping':  return out_({ ok:true, folder:root_().getName() });
+      case 'ping':  return out_({ ok:true, version:'2.0.0', folder:root_().getName() });
       case 'init':  return init_(q);
       case 'chunk': return chunk_(q);
       case 'read':  return read_(q);
