@@ -22,3 +22,8 @@ pnpm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Local business-data exports and import previews (never commit to a public repo)
+/warshat-firestore-review-*.json
+/legacy-relational-import-preview.json
+/legacy-import-preview.json
