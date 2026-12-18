@@ -4,6 +4,10 @@ const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
 };
 
 function response(data, status = 200, headers = {}) {
@@ -104,7 +108,7 @@ document.getElementById('f').addEventListener('submit',async e=>{
  }catch{m.textContent='تعذر الاتصال بالخادم.';b.disabled=false;}
 });
 </script></html>`;
-    return new Response(page, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+    return new Response(page, { headers: { ...JSON_HEADERS, "content-type": "text/html; charset=utf-8" } });
   }
 
   if (request.method === "POST" && path === "/api/setup/owner") {
@@ -194,6 +198,16 @@ document.getElementById('f').addEventListener('submit',async e=>{
     if ((!looksLikeEmail && !looksLikeLoginName) || !password || password.length > 1024)
       return json(request, env, { error: "Login name/email or password is incorrect" }, 401);
     try {
+      // Persistent per-identifier + per-IP throttling; only a one-way hash is stored.
+      const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+      const attemptKey = await sha256Hex(`${identifier.toLowerCase()}|${clientIp}`);
+      await sql`DELETE FROM auth_login_attempts WHERE updated_at < NOW()-INTERVAL '2 days'`;
+      const attemptRows = await sql`SELECT failed_attempts,locked_until,window_started_at
+        FROM auth_login_attempts WHERE attempt_key=${attemptKey} LIMIT 1`;
+      const attempt = attemptRows[0];
+      if (attempt?.locked_until && new Date(attempt.locked_until).getTime() > Date.now())
+        return json(request, env, { error: "Login temporarily unavailable. Try again later." }, 429);
+
       // Fetch at most two matches so a collision between an email and another user's
       // login name fails closed rather than authenticating an arbitrary account.
       const users = await sql`SELECT id,email,login_name,display_name,
@@ -202,8 +216,21 @@ document.getElementById('f').addEventListener('submit',async e=>{
         WHERE disabled_at IS NULL
           AND (lower(email)=lower(${identifier}) OR lower(login_name)=lower(${identifier}))
         LIMIT 2`;
-      if (users.length !== 1 || users[0].password_ok !== true)
+      if (users.length !== 1 || users[0].password_ok !== true) {
+        await sql`INSERT INTO auth_login_attempts (attempt_key,failed_attempts,window_started_at,locked_until,updated_at)
+          VALUES (${attemptKey},1,NOW(),NULL,NOW())
+          ON CONFLICT (attempt_key) DO UPDATE SET
+            failed_attempts=CASE WHEN auth_login_attempts.window_started_at < NOW()-INTERVAL '15 minutes'
+              THEN 1 ELSE auth_login_attempts.failed_attempts+1 END,
+            window_started_at=CASE WHEN auth_login_attempts.window_started_at < NOW()-INTERVAL '15 minutes'
+              THEN NOW() ELSE auth_login_attempts.window_started_at END,
+            locked_until=CASE WHEN (CASE WHEN auth_login_attempts.window_started_at < NOW()-INTERVAL '15 minutes'
+              THEN 1 ELSE auth_login_attempts.failed_attempts+1 END) >= 8
+              THEN NOW()+INTERVAL '15 minutes' ELSE auth_login_attempts.locked_until END,
+            updated_at=NOW()`;
         return json(request, env, { error: "Login name/email or password is incorrect" }, 401);
+      }
+      await sql`DELETE FROM auth_login_attempts WHERE attempt_key=${attemptKey}`;
       const user = users[0];
       const token = randomToken(), tokenHash = await sha256(token);
       const days = Math.min(Math.max(Number(env.SESSION_DAYS || 7), 1), 30);
@@ -644,7 +671,7 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
 
 
   // One-time, owner-only legacy import. The payload is a sanitized, prevalidated mapping file.
-  if (request.method === "POST" && path === "/api/import/legacy") {
+  if (request.method === "POST" && path === "/api/import/legacy-disabled") {
     const token = bearer(request);
     if (!token) return json(request, env, { error: "Authentication required" }, 401);
     const organizationId = request.headers.get("x-organization-id") || "";
@@ -900,9 +927,6 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
       const can = action => owner || manager || (action === 'upload' ? permissions.filesUpload === true :
         action === 'download' ? permissions.filesView === true && permissions.filesDownload === true :
         action === 'delete' ? permissions.filesDelete === true : false);
-      // New Drive folders use immutable tenant/workshop IDs, never workshop names.
-      // Existing registry rows keep their legacy folder_name so old files remain readable.
-      const driveFolderKey = ws => `o${String(organizationId).replace(/-/g,'')}_w${String(ws.id).replace(/-/g,'')}`;
       const callDriveRaw = async (action, payload = {}) => {
         const response = await fetch(env.DRIVE_BRIDGE_URL, {
           method:'POST', headers:{'content-type':'application/json'},
@@ -964,18 +988,17 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         if (!ws || ws.deleted_at) return json(request, env, { error:"Files access denied for this workshop" }, 403);
         const size = Number(body.size);
         if (!Number.isSafeInteger(size) || size < 0 || size > 500 * 1024 * 1024) return json(request, env, { error:"Invalid file size" }, 400);
-        const folderName = driveFolderKey(ws);
-        const result = await callDrive('init',{ws:folderName,name:String(body.name || 'file').slice(0,180),mime:String(body.mime || 'application/octet-stream').slice(0,120),size});
+        const result = await callDrive('init',{ws:ws.name,name:String(body.name || 'file').slice(0,180),mime:String(body.mime || 'application/octet-stream').slice(0,120),size});
         if (result.done && result.id) {
           await sql`INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
-            VALUES (${organizationId},${ws.id},${folderName},${result.id},${String(result.name || body.name || 'file')},${String(result.mime || body.mime || 'application/octet-stream')},${size},${actor.user_id})
+            VALUES (${organizationId},${ws.id},${ws.name},${result.id},${String(result.name || body.name || 'file')},${String(result.mime || body.mime || 'application/octet-stream')},${size},${actor.user_id})
             ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`;
           return json(request, env, {ok:true,done:true,id:result.id});
         }
         if (!result.session) return json(request, env, { error:"Drive did not create an upload session" }, 502);
         const sessions = await sql`INSERT INTO drive_upload_sessions
           (organization_id,user_id,workshop_id,folder_name,session_url,file_name,mime_type,expected_size)
-          VALUES (${organizationId},${actor.user_id},${ws.id},${folderName},${result.session},${String(body.name || 'file').slice(0,180)},
+          VALUES (${organizationId},${actor.user_id},${ws.id},${ws.name},${result.session},${String(body.name || 'file').slice(0,180)},
             ${String(body.mime || 'application/octet-stream').slice(0,120)},${size}) RETURNING id`;
         return json(request, env, {ok:true,done:false,sessionId:sessions[0].id});
       }
@@ -983,44 +1006,34 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         if (!can('upload')) return json(request, env, { error:"File upload permission denied" }, 403);
         const sessionId = String(body.sessionId || '');
         if (!uuidPattern.test(sessionId)) return json(request, env, { error:"Invalid upload session" }, 400);
-        const sessions = await sql`SELECT s.id,s.session_url,s.workshop_id,s.folder_name,s.expected_size,s.uploaded_bytes,s.file_name,s.mime_type,
-            s.completed_at,s.drive_file_id,(s.expires_at>NOW()) AS session_active,w.legacy_id,w.name AS workshop_name
+        const sessions = await sql`SELECT s.id,s.session_url,s.workshop_id,s.folder_name,s.expected_size,s.uploaded_bytes,s.file_name,s.mime_type,w.legacy_id,w.name AS workshop_name
           FROM drive_upload_sessions s JOIN workshops w ON w.id=s.workshop_id
-          WHERE s.id=${sessionId} AND s.organization_id=${organizationId} AND s.user_id=${actor.user_id} LIMIT 1`;
+          WHERE s.id=${sessionId} AND s.organization_id=${organizationId} AND s.user_id=${actor.user_id}
+            AND s.expires_at>NOW() AND s.completed_at IS NULL LIMIT 1`;
         const session = sessions[0];
         const sessionWorkshop = session ? await hasFilesWorkshop(session.legacy_id) : null;
         if (!session || !sessionWorkshop || sessionWorkshop.deleted_at) return json(request, env, { error:"Upload session expired or not permitted" }, 403);
-        // A retry after a lost response must return the already-created file, not a false failure.
-        if (session.completed_at && session.drive_file_id)
-          return json(request, env, {ok:true,done:true,id:session.drive_file_id,nextStart:Number(session.expected_size)});
-        if (!session.session_active) return json(request, env, { error:"Upload session expired or not permitted" }, 403);
         const start = Number(body.start), size = Number(body.size), data = String(body.data || '');
         if (!Number.isSafeInteger(start) || start < 0 || size !== Number(session.expected_size) || !data || data.length > 1400000 || !/^[A-Za-z0-9+/=]+$/.test(data))
           return json(request, env, { error:"Invalid upload chunk" }, 400);
         const byteCount = Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
-        const confirmedOffset = Number(session.uploaded_bytes);
         if (byteCount < 1 || byteCount > 1024*1024 || start + byteCount > size ||
-            start > confirmedOffset || confirmedOffset > start + byteCount)
+            (start !== Number(session.uploaded_bytes) && start + byteCount !== Number(session.uploaded_bytes)))
           return json(request, env, { error:"Upload chunk range is out of sequence" }, 409);
         const result = await callDrive('chunk',{session:session.session_url,start,size,mime:session.mime_type,data});
-        const nextStart = Number(result.nextStart);
-        const done = result.done === true;
-        if (!Number.isSafeInteger(nextStart) || nextStart < 0 || nextStart > size ||
-            (!done && nextStart >= size) || (done && (!result.id || nextStart !== size)))
-          return json(request, env, { error:"Drive returned an invalid upload offset" }, 502);
-        if (done) {
+        if (result.done && result.id) {
           await sql.transaction([
             sql`UPDATE drive_upload_sessions SET uploaded_bytes=${size},completed_at=NOW(),drive_file_id=${result.id}
-              WHERE id=${session.id} AND organization_id=${organizationId} AND completed_at IS NULL`,
+              WHERE id=${session.id} AND organization_id=${organizationId}`,
             sql`INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
               VALUES (${organizationId},${session.workshop_id},${session.folder_name},${result.id},${session.file_name},${session.mime_type},${size},${actor.user_id})
               ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`,
           ]);
         } else {
-          await sql`UPDATE drive_upload_sessions SET uploaded_bytes=${nextStart}
-            WHERE id=${session.id} AND organization_id=${organizationId} AND completed_at IS NULL`;
+          await sql`UPDATE drive_upload_sessions SET uploaded_bytes=GREATEST(uploaded_bytes,${start + byteCount})
+            WHERE id=${session.id} AND organization_id=${organizationId}`;
         }
-        return json(request, env, {ok:true,done,id:result.id || null,nextStart});
+        return json(request, env, {ok:true,done:result.done===true,id:result.id || null});
       }
       if (action === 'read') {
         if (!can('download')) return json(request, env, { error:"File download permission denied" }, 403);
@@ -1111,10 +1124,9 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         const target = await hasFilesWorkshop(body.targetWsId);
         const sourceWorkshop = source ? await hasFilesWorkshop(source.legacy_id) : null;
         if (!source || !sourceWorkshop || !target || target.deleted_at) return json(request, env, { error:"File copy scope denied" }, 403);
-        const targetFolderName = driveFolderKey(target);
-        const result = await callDrive('copy',{id:source.drive_file_id,wsSource:source.folder_name || source.workshop_name,wsTarget:targetFolderName});
+        const result = await callDrive('copy',{id:source.drive_file_id,wsSource:source.folder_name || source.workshop_name,wsTarget:target.name});
         await sql`INSERT INTO drive_file_registry (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
-          VALUES (${organizationId},${target.id},${targetFolderName},${result.id},${String(result.name || source.file_name)},${String(result.mime || source.mime_type)},${Number(result.size) || source.size_bytes},${actor.user_id})
+          VALUES (${organizationId},${target.id},${target.name},${result.id},${String(result.name || source.file_name)},${String(result.mime || source.mime_type)},${Number(result.size) || source.size_bytes},${actor.user_id})
           ON CONFLICT (organization_id,drive_file_id) DO UPDATE SET deleted_at=NULL,workshop_id=EXCLUDED.workshop_id`;
         return json(request, env, {ok:true,id:result.id});
       }

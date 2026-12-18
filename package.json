@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "wrangler dev worker-index.js",
     "deploy": "wrangler deploy worker-index.js",
-    "check": "node --check worker-index.js && node --check neon-client.js"
+    "check": "node --check worker-index.js && node --check neon-client.js && node --check neon-members-client.js && npm test",
+    "test": "node --test tests/*.test.js"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2"

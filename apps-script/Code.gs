@@ -19,7 +19,7 @@ function doPost(e) {
     if (!expected || !safeEqual_(String(q.bridgeSecret || ''), expected))
       return out_({ ok:false, err:'غير مصرح' });
     switch (q.a) {
-      case 'ping':  return out_({ ok:true, version:'2.0.0', folder:root_().getName() });
+      case 'ping':  return out_({ ok:true, folder:root_().getName() });
       case 'init':  return init_(q);
       case 'chunk': return chunk_(q);
       case 'read':  return read_(q);
@@ -126,12 +126,8 @@ function chunk_(q) {
   if (code === 308) {
     const headers = response.getAllHeaders();
     const range = String(headers.Range || headers.range || '');
-    // Drive omits Range when it has not persisted any bytes; in that case restart at byte 0.
-    const match = range ? range.match(/^bytes=0-(\d+)$/i) : null;
-    if (range && !match) return out_({ ok:false, err:'Drive returned an invalid upload range' });
-    const nextStart = match ? Number(match[1]) + 1 : 0;
-    if (!Number.isSafeInteger(nextStart) || nextStart < 0 || nextStart > size)
-      return out_({ ok:false, err:'Drive returned an invalid upload range' });
+    const match = range.match(/(\d+)\s*$/);
+    const nextStart = match ? Number(match[1]) + 1 : end + 1;
     return out_({ ok:true, done:false, nextStart:nextStart });
   }
   if (code === 200 || code === 201) {

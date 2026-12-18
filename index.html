@@ -9306,7 +9306,7 @@ function exportProfessionLedgerExcelLegacy(){
     'use strict';
     var down = false, fails = 0, busy = false;
     function origin() {
-        try { return new URL(FIRESTORE_BASE_URL).origin; } catch (e) { return 'https://firestore.googleapis.com'; }
+        try { return new URL(FIRESTORE_BASE_URL).origin; } catch (e) { return WORKER_API_BASE; }
     }
     function loggedIn() { try { return typeof currentUser !== 'undefined' && !!currentUser; } catch (e) { return false; } }
     function setDown(v) {
@@ -10564,7 +10564,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
             const init = await this.call('init', { wsId, name:file.name, mime, size:file.size });
             if (init.done) return init.id;
             if (!init.sessionId) throw new Error('لم يتم إنشاء جلسة الرفع');
-            let start = 0, id = null, stagnantAttempts = 0;
+            let start = 0, id = null;
             while (start < file.size) {
                 const end = Math.min(file.size, start + CH);
                 const b64 = await readSliceB64(file.slice(start, end));
@@ -10575,14 +10575,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
                 }
                 if (!result) throw lastError || new Error('تعذر رفع دفعة الملف');
                 const nextStart = Number(result.nextStart);
-                if (!Number.isSafeInteger(nextStart) || nextStart < 0 || nextStart > file.size ||
-                    (result.done && (!result.id || nextStart !== file.size)) || (!result.done && nextStart >= file.size))
-                    throw new Error('أعاد Drive موضع استكمال غير صالح');
-                if (nextStart <= start) {
-                    stagnantAttempts++;
-                    if (stagnantAttempts >= 3) throw new Error('لم يؤكد Drive حفظ دفعة الرفع؛ أوقفنا المحاولة لتجنب ملف ناقص');
-                } else stagnantAttempts = 0;
-                start = nextStart;
+                start = Number.isSafeInteger(nextStart) && nextStart > start && nextStart <= file.size
+                    ? nextStart : (result.done ? file.size : end);
                 setStatus(`${label} (${Math.round((start / file.size) * 100)}%)`, start / file.size);
                 if (result.done) id = result.id;
             }

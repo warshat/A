@@ -114,10 +114,6 @@ export function createNeonClient({ apiBase, fetchImpl = fetch, storage = globalT
     return org.organization_id;
   }
   async function api(path, options = {}) { return request(path, options); }
-  function importLegacy(preview) {
-    requireOrganization();
-    return api('/api/import/legacy', { method:'POST', body:preview });
-  }
   function verifyPassword(password) { return api('/api/auth/verify', { method:'POST', body:{password} }); }
   function createRecoveryCode(currentPassword) { requireOrganization(); return api('/api/auth/recovery-code', { method:'POST', body:{currentPassword} }); }
   async function recoverAccount(identifier,recoveryCode,newPassword) {
@@ -163,6 +159,6 @@ export function createNeonClient({ apiBase, fetchImpl = fetch, storage = globalT
     });
   }
 
-  return Object.freeze({ login, refreshMe, logout, selectOrganization, selectedOrganization, snapshot, legacyContext, api, fetchRaw, importLegacy, verifyPassword, createRecoveryCode, recoverAccount, updateProfile, members, legacyMembers,
+  return Object.freeze({ login, refreshMe, logout, selectOrganization, selectedOrganization, snapshot, legacyContext, api, fetchRaw, verifyPassword, createRecoveryCode, recoverAccount, updateProfile, members, legacyMembers,
     getToken: () => token, getOrganizationId: () => selectedOrganizationId, isAuthenticated: () => Boolean(token) });
 }

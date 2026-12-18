@@ -10,5 +10,6 @@ Apply these files in numeric order after `database/schema.sql`, `database/002-or
 6. `015_legacy_document_store.sql`
 7. `016_drive_bridge_registry.sql`
 8. `017_auth_recovery_codes.sql`
+9. `018_login_rate_limits.sql`
 
 Do not skip a migration or run them out of order. Take a fresh backup first. None of these files should be applied to the production database until the test branch has passed the full migration and application checks.
