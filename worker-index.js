@@ -1117,8 +1117,10 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
       }
       return json(request, env, { error: 'Method not allowed' }, 405);
     } catch (error) {
-      console.error('FIRESTORE_BRIDGE_FAILED', { name:error?.name || 'Error', code:error?.code || error?.cause?.code || 'NO_CODE' });
-      return json(request, env, { error:'Document service unavailable' }, 503);
+      const code = error?.code || error?.cause?.code || 'NO_CODE';
+      console.error('FIRESTORE_BRIDGE_FAILED', { name:error?.name || 'Error', code });
+      // Expose only the PostgreSQL error code, never SQL text or connection details.
+      return json(request, env, { error:'Document service unavailable', code }, 503);
     }
   }
 
