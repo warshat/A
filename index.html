@@ -515,12 +515,6 @@ button:focus-visible, a:focus-visible {
         <i class="mg-haze"></i>
     </div>
         <div class="w-full max-w-md bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl border border-white/20 p-6 sm:p-8 text-slate-800 my-auto relative">
-            <!-- زر إعداد مفتاح السحابة المضيف من شاشة الدخول (محمي بكلمة السر) -->
-            <button type="button" onclick="requestCloudHostKeyModal()" title="تغيير مفتاح الموقع السحابي المضيف"
-                class="absolute top-4 left-4 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-800 border border-slate-200 text-[11px] font-black transition flex items-center gap-1">
-                <span>☁️</span>
-                <span>مفتاح السحابة</span>
-            </button>
 
             <div class="flex flex-col items-center text-center mb-6 pt-3">
                 <div class="w-20 h-20 rounded-3xl bg-gradient-to-tr from-indigo-600 via-blue-600 to-emerald-500 p-0.5 shadow-xl shadow-indigo-500/30 mb-4">
@@ -624,9 +618,6 @@ button:focus-visible, a:focus-visible {
                                 <button id="btnEditMyProfile" onclick="openEditMyProfileModal()" class="hidden admin-menu-item">
                                     <svg class="ic"><use href="#ic-user"/></svg><span>تعديل بياناتي</span>
                                 </button>
-                                <button id="btnCloudHostKeyHeader" onclick="requestCloudHostKeyModal()" title="تغيير مفتاح الموقع السحابي المضيف" class="admin-menu-item">
-                                    <svg class="ic"><use href="#ic-cloud"/></svg><span>مفتاح السحابة</span>
-                                </button>
                                 <button id="btnStorageSettings" onclick="openStorageModal()" class="hidden admin-menu-item">
                                     <svg class="ic"><use href="#ic-cloud"/></svg><span>تخزين الملفات (Drive)</span>
                                 </button>
@@ -649,16 +640,9 @@ button:focus-visible, a:focus-visible {
                         </button>
                     </div>
 
-                    <!-- مؤشر سعة السحابة: صف مستقل على الجوال -->
-                    <div class="order-last w-full md:order-none md:w-auto bg-slate-800/80 border border-slate-700 rounded-2xl px-3 py-1.5 flex items-center justify-between gap-3">
-                        <div class="flex items-center gap-2 min-w-0">
-                            <span class="text-[11px] font-bold text-slate-400 shrink-0">سعة السحابة (1 GB)</span>
-                            <span id="cloudRemainingPct" class="text-xs font-black text-emerald-400 shrink-0">100%</span>
-                            <span id="cloudUsedText" class="text-[10px] font-bold text-slate-400 truncate">(0.00 MB / 1024 MB)</span>
-                        </div>
-                        <div class="w-16 sm:w-24 h-2 bg-slate-700 rounded-full overflow-hidden shrink-0">
-                            <div id="cloudCapacityBar" class="h-full bg-gradient-to-r from-emerald-400 to-teal-300 transition-all duration-500" style="width: 100%"></div>
-                        </div>
+                    <!-- لا نعرض رقماً تقديرياً على أنه مساحة تخزين سحابية فعلية -->
+                    <div class="order-last w-full md:order-none md:w-auto bg-slate-800/80 border border-slate-700 rounded-2xl px-3 py-2 text-center">
+                        <span class="text-[11px] font-bold text-slate-300">قياس مساحة التخزين السحابية الفعلية قيد التجهيز</span>
                     </div>
                 </div>
             </div>
@@ -2305,27 +2289,6 @@ button:focus-visible, a:focus-visible {
 
             openModal('ownerAuthStatusModal');
             setTimeout(() => document.getElementById('ownerAuthPasswordInput').focus(), 100);
-        }
-
-        // ==================== CLOUD HOST KEY CONFIG MODAL (PASSWORD PROTECTED) ====================
-        function requestCloudHostKeyModal() {
-            if (currentUser && currentUser.role !== 'admin') {
-                showToast('تعديل مفتاح السحابة المضيف متاح للمدير الأساسي فقط!', '🔒');
-                return;
-            }
-            document.getElementById('cloudHostKeyInput').value = CLOUD_PROJECT_ID;
-            document.getElementById('cloudHostAuthPasswordInput').value = '';
-            openModal('cloudHostConfigModal');
-            setTimeout(() => document.getElementById('cloudHostKeyInput').focus(), 100);
-        }
-
-        async function saveCloudHostKeyConfig(e) {
-            e.preventDefault();
-            closeModal('cloudHostConfigModal');
-            showToast('عنوان الخادم يُحدّد ضمن إعدادات نسخة النشر فقط.', 'ℹ️');
-        }
-        function resetCloudHostKeyToDefault() {
-            showToast('عنوان الخادم الحالي مضبوط ضمن نسخة النشر.', 'ℹ️');
         }
 
         // ==================== 3. NUMBER FORMATTING & UTILITY HELPERS ====================
