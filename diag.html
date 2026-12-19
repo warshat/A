@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>فحص نظام محاسبة الورشات</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px;line-height:1.7}
+.box{max-width:560px;margin:auto}
+input,button{width:100%;padding:12px;margin:6px 0;border-radius:10px;border:1px solid #475569;background:#1e293b;color:#fff;font-size:16px;box-sizing:border-box}
+button{background:#2563eb;border:0;font-weight:700}
+button:disabled{opacity:.5}
+.step{padding:10px 12px;margin:8px 0;border-radius:10px;background:#1e293b;border-right:5px solid #64748b}
+.ok{border-color:#22c55e}.bad{border-color:#ef4444}.info{border-color:#f59e0b}
+.step b{display:block}.step small{display:block;color:#94a3b8;direction:ltr;text-align:left;word-break:break-all}
+#verdict{margin-top:14px;padding:14px;border-radius:12px;font-weight:700;display:none}
+</style>
+</head>
+<body>
+<div class="box">
+<h2>🔍 فحص الحفظ على السحابة</h2>
+<p>سجّل دخولك بنفس حساب المالك. الفحص بينشئ ورشة تجريبية وبيعدّلها وبيحذفها، وما بيمس بياناتك.</p>
+<input id="u" placeholder="البريد الإلكتروني أو اسم الدخول" autocomplete="username">
+<input id="p" type="password" placeholder="كلمة المرور" autocomplete="current-password">
+<button id="go">ابدأ الفحص</button>
+<div id="out"></div>
+<div id="verdict"></div>
+</div>
+<script>
+const API='https://warshat-cloud-api-v2.anass-star3.workers.dev';
+const FS='/firestore/v1/projects/warshat/databases/(default)/documents';
+const out=document.getElementById('out');
+let results=[];
+function step(title,status,detail){
+  const d=document.createElement('div');d.className='step '+status;
+  d.innerHTML='<b>'+(status==='ok'?'✅ ':status==='bad'?'❌ ':'ℹ️ ')+title+'</b>'+(detail?'<small></small>':'');
+  if(detail)d.querySelector('small').textContent=detail;
+  out.appendChild(d);results.push({title,status,detail});
+}
+const HINTS={
+ '42703':'عمود "revision" ناقص بقاعدة Neon: شغّل ملف 019_legacy_document_revisions.sql في Neon SQL Editor.',
+ '42P01':'جدول ناقص بقاعدة Neon: شغّل ملف 015_legacy_document_store.sql ثم 019 بـ Neon SQL Editor.',
+ '428':'الـ Worker جديد بس صفحة الموقع (index.html) قديمة ولا بتبعت رقم النسخة. لازم ترفع index.html الجديد.',
+ '409':'تعارض نسخة: الصفحة والـ Worker مو متطابقين بآلية الحفظ.',
+ '403':'الحساب ما عنده صلاحية، أو ALLOWED_ORIGINS بالـ Worker ما فيه https://warshat.github.io.',
+ '401':'الجلسة ما انقبلت. جرّب تسجّل دخول من جديد.'
+};
+async function call(method,path,{token,org,body,headers}={}){
+  const h={'accept':'application/json',...(headers||{})};
+  if(body!==undefined)h['content-type']='application/json';
+  if(token)h['authorization']='Bearer '+token;
+  if(org)h['x-organization-id']=org;
+  let r;
+  try{r=await fetch(API+path,{method,headers:h,body:body!==undefined?JSON.stringify(body):undefined,cache:'no-store',credentials:'omit'});}
+  catch(e){return {status:0,data:{error:'تعذر الاتصال بالخادم (تحقق من الإنترنت أو من ALLOWED_ORIGINS)'}};}
+  let data={};try{data=await r.json();}catch{}
+  return {status:r.status,data,ok:r.ok};
+}
+function why(r){const code=r.data&&r.data.code?String(r.data.code):String(r.status);return HINTS[code]||HINTS[String(r.status)]||'';}
+function fail(title,r){step(title,'bad','HTTP '+r.status+' — '+JSON.stringify(r.data).slice(0,200)+(why(r)?'\n⇒ '+why(r):''));}
+document.getElementById('go').onclick=async function(){
+  this.disabled=true;out.innerHTML='';results=[];document.getElementById('verdict').style.display='none';
+  const id=document.getElementById('u').value.trim(),pw=document.getElementById('p').value;
+  let token='',org='',okAll=true,docId='ws_doc_diagtest'+Date.now(),gdoc='diag_'+Date.now();
+  try{
+    let r=await call('GET','/api/health');
+    if(r.ok)step('الاتصال بالـ Worker وقاعدة Neon','ok'); else {fail('الاتصال بالـ Worker وقاعدة Neon',r);throw 0;}
+    r=await call('POST','/api/auth/login',{body:{identifier:id,password:pw}});
+    if(!r.ok){fail('تسجيل الدخول',r);throw 0;}
+    token=r.data.token;step('تسجيل الدخول','ok');
+    r=await call('GET','/api/auth/me',{token});
+    org=(r.data.organizations||[])[0]?.organization_id;
+    if(!r.ok||!org){fail('قراءة الشركة المرتبطة بالحساب',r);throw 0;}
+    step('الحساب مرتبط بشركة','ok',(r.data.organizations[0].role||''));
+    const c='workshops_accounting_sync';
+    r=await call('GET',FS+'/'+c+'?pageSize=5',{token,org});
+    if(r.ok)step('قراءة بيانات الورش','ok','عدد المستندات الظاهرة: '+((r.data.documents||[]).length)); else {fail('قراءة بيانات الورش',r);okAll=false;throw 0;}
+    const payload=()=>({fields:{payload:{stringValue:JSON.stringify({id:docId.slice(7),name:'فحص تجريبي',description:'',currencyMode:'DUAL',active:true,order:0,categories:[],transactions:[],professionLedgers:[]})},updatedAt:{integerValue:String(Date.now())}}});
+    r=await call('PATCH',FS+'/'+c+'/'+docId,{token,org,body:payload(),headers:{'If-None-Match':'*'}});
+    if(r.ok)step('إضافة ورشة جديدة (حفظ)','ok'); else {fail('إضافة ورشة جديدة (حفظ)',r);okAll=false;throw 0;}
+    r=await call('GET',FS+'/'+c+'/'+docId,{token,org});
+    const rev=r.data&&r.data.updateTime;
+    if(r.ok&&rev)step('قراءة الورشة بعد الحفظ','ok','رقم النسخة: '+rev); else {fail('قراءة الورشة بعد الحفظ',r);okAll=false;throw 0;}
+    r=await call('PATCH',FS+'/'+c+'/'+docId,{token,org,body:payload(),headers:{'If-Match':String(rev)}});
+    if(r.ok)step('تعديل الورشة','ok'); else {fail('تعديل الورشة',r);okAll=false;}
+    r=await call('PATCH',FS+'/'+c+'/'+docId,{token,org,body:payload()});
+    if(r.status===428)step('الحماية من الكتابة بدون رقم نسخة','info','الـ Worker جديد ويطلب رقم النسخة. الصفحة القديمة ما بتقدر تحفظ معه.');
+    else step('حفظ بدون رقم نسخة','info','HTTP '+r.status);
+    r=await call('GET',FS+'/'+c+'/'+docId,{token,org});
+    const rev2=r.data&&r.data.updateTime;
+    r=await call('DELETE',FS+'/'+c+'/'+docId,{token,org,headers:{'If-Match':String(rev2)}});
+    if(r.ok)step('حذف الورشة التجريبية','ok'); else {fail('حذف الورشة التجريبية',r);okAll=false;}
+    r=await call('PATCH',FS+'/workshops_system_items/'+gdoc,{token,org,body:{fields:{x:{stringValue:'1'}}}});
+    if(r.ok){step('حفظ مستند عادي','ok');await call('DELETE',FS+'/workshops_system_items/'+gdoc,{token,org});}
+    else {fail('حفظ مستند عادي',r);okAll=false;}
+  }catch(e){ if(e!==0){step('خطأ غير متوقع','bad',String(e));} okAll=false; }
+  finally{
+    if(token)await call('POST','/api/auth/logout',{token});
+    const v=document.getElementById('verdict');v.style.display='block';
+    const bad=results.some(x=>x.status==='bad');
+    v.style.background=bad?'#7f1d1d':'#14532d';
+    v.textContent=bad?'❌ في مشكلة. صوّر هالشاشة وابعتها لـ Claude.':'✅ الحفظ والإضافة والتعديل والحذف شغّالين على السحابة.';
+    document.getElementById('go').disabled=false;
+  }
+};
+</script>
+</body>
+</html>

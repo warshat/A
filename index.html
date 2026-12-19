@@ -3570,7 +3570,7 @@ button:focus-visible, a:focus-visible {
             document.getElementById('btnUsersManager').classList.toggle('hidden', !isAnyManager);
             document.getElementById('btnBackupReset').classList.toggle('hidden', !isRootAdmin);
             { const _al = document.getElementById('btnAuditLog'); if (_al) _al.classList.toggle('hidden', !isAnyManager); const _rc = document.getElementById('btnRecoveryCode'); if (_rc) _rc.classList.toggle('hidden', !isRootAdmin); }
-            document.getElementById('btnCloudHostKeyHeader').classList.add('hidden');
+            document.getElementById('btnCloudHostKeyHeader')?.classList.add('hidden');
             document.getElementById('btnTrashManager').classList.toggle('hidden', !perms.deleteWs && !isAnyManager);
             document.getElementById('addWorkshopForm').classList.toggle('hidden', !perms.addWs);
             document.getElementById('btnImportWorkshop').classList.toggle('hidden', !perms.addWs);
