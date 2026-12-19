@@ -7991,12 +7991,31 @@ button:focus-visible, a:focus-visible {
                     client.selectOrganization(snapshot.organizations[0].organization_id);
                 if (!client.selectedOrganization()) throw new Error('لا توجد شركة نشطة لهذا الحساب.');
                 applyNeonUserContext();
-                const loaded = await fetchFromCloud(false);
-                if (!loaded && !hasFetchedInitialCloud) throw new Error('تعذر تحميل بيانات الموقع.');
+                let loaded = await fetchFromCloud(false);
+                // A temporary cloud/network failure must not revoke a valid login session.
+                if (!loaded && !hasFetchedInitialCloud) {
+                    await new Promise(resolve => setTimeout(resolve, 1500));
+                    loaded = await fetchFromCloud(false);
+                }
+                if (!loaded && !hasFetchedInitialCloud) throw new Error('تعذر تحميل بيانات الشركة حالياً. بقيت جلسة الدخول محفوظة؛ أعد تحديث الصفحة بعد التأكد من الاتصال.');
                 activeWorkshopId = parsed.activeWorkshopId || null;
                 applyNeonUserContext();
                 enterApplication();
-            } catch (e) { clearAuthSession(); }
+            } catch (e) {
+                const client = window.neonClient;
+                // Clear only when the server has actually invalidated the token.
+                // Keep it for transient network/5xx/cloud-data failures so refresh can retry.
+                if (!client || !client.isAuthenticated()) {
+                    clearAuthSession();
+                } else {
+                    const errBox = document.getElementById('loginError');
+                    if (errBox) {
+                        errBox.textContent = '⚠️ تعذر استعادة الجلسة مؤقتاً. لم يتم تسجيل خروجك؛ حدّث الصفحة بعد لحظات لإعادة المحاولة.';
+                        errBox.classList.remove('hidden');
+                    }
+                    updateCloudStatusUI(false, 'تعذر الاتصال بالسحابة مؤقتاً');
+                }
+            }
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
