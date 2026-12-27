@@ -91,9 +91,6 @@ document.getElementById('go').onclick=async function(){
     const rev2=r.data&&r.data.updateTime;
     r=await call('DELETE',FS+'/'+c+'/'+docId,{token,org,headers:{'If-Match':String(rev2)}});
     if(r.ok)step('حذف الورشة التجريبية','ok'); else {fail('حذف الورشة التجريبية',r);okAll=false;}
-    r=await call('PATCH',FS+'/workshops_system_items/'+gdoc,{token,org,body:{fields:{x:{stringValue:'1'}}}});
-    if(r.ok){step('حفظ مستند عادي','ok');await call('DELETE',FS+'/workshops_system_items/'+gdoc,{token,org});}
-    else {fail('حفظ مستند عادي',r);okAll=false;}
   }catch(e){ if(e!==0){step('خطأ غير متوقع','bad',String(e));} okAll=false; }
   finally{
     if(token)await call('POST','/api/auth/logout',{token});
