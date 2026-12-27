@@ -19,10 +19,11 @@ button:disabled{opacity:.5}
 <body>
 <div class="box">
 <h2>🔍 فحص الحفظ على السحابة</h2>
-<p>سجّل دخولك بنفس حساب المالك. الفحص بينشئ ورشة تجريبية وبيعدّلها وبيحذفها، وما بيمس بياناتك.</p>
+<p>سجّل دخولك بنفس حساب المالك. الفحوصات بتنشئ ورشات ومستخدم تجريبي وبتحذفهم بعد الفحص، وما بتمس بياناتك. (حساب المستخدم التجريبي بيضل معطّل بالنظام.)</p>
 <input id="u" placeholder="البريد الإلكتروني أو اسم الدخول" autocomplete="username">
 <input id="p" type="password" placeholder="كلمة المرور" autocomplete="current-password">
-<button id="go">ابدأ الفحص</button>
+<button id="go">1) فحص الحفظ والإضافة</button>
+<button id="go2" style="background:#7c3aed">2) فحص المستخدمين والصلاحيات</button>
 <div id="out"></div>
 <div id="verdict"></div>
 </div>
@@ -101,6 +102,60 @@ document.getElementById('go').onclick=async function(){
     v.style.background=bad?'#7f1d1d':'#14532d';
     v.textContent=bad?'❌ في مشكلة. صوّر هالشاشة وابعتها لـ Claude.':'✅ الحفظ والإضافة والتعديل والحذف شغّالين على السحابة.';
     document.getElementById('go').disabled=false;
+  }
+};
+
+document.getElementById('go2').onclick=async function(){
+  const btns=[document.getElementById('go'),this];btns.forEach(b=>b.disabled=true);
+  out.innerHTML='';results=[];document.getElementById('verdict').style.display='none';
+  const id=document.getElementById('u').value.trim(),pw=document.getElementById('p').value;
+  const c='workshops_accounting_sync',ts=Date.now(),idA='ws_doc_diagA'+ts,idB='ws_doc_diagB'+ts,idC='ws_doc_diagC'+ts;
+  let tok='',tok2='',org='',memberId='';
+  const wsBody=(docId)=>({fields:{payload:{stringValue:JSON.stringify({id:docId.slice(7),name:'فحص '+docId.slice(7,12),description:'',currencyMode:'DUAL',active:true,order:0,categories:[],transactions:[],professionLedgers:[]})},updatedAt:{integerValue:String(Date.now())}}});
+  const subName='diag'+ts, subPass=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(36)).join('')+'Aa1!xyz';
+  try{
+    let r=await call('POST','/api/auth/login',{body:{identifier:id,password:pw}});
+    if(!r.ok){fail('تسجيل دخول المالك',r);throw 0;} tok=r.data.token; step('تسجيل دخول المالك','ok');
+    r=await call('GET','/api/auth/me',{token:tok}); org=(r.data.organizations||[])[0]?.organization_id;
+    if(!org){fail('قراءة الشركة',r);throw 0;}
+    for(const d of [idA,idB]){ r=await call('PATCH',FS+'/'+c+'/'+d,{token:tok,org,body:wsBody(d),headers:{'If-None-Match':'*'}}); if(!r.ok){fail('إنشاء ورشة تجريبية',r);throw 0;} }
+    step('إنشاء ورشتين تجريبيتين (أ) و(ب)','ok');
+    r=await call('POST','/api/orgs/'+org+'/members',{token:tok,body:{username:subName,displayName:'مستخدم فحص',password:subPass,role:'sub',allowedWorkshops:[idA.slice(7)],permissions:{addEditTx:true}}});
+    if(!r.ok){fail('إنشاء مستخدم فرعي',r);throw 0;} memberId=r.data.id; step('إنشاء مستخدم فرعي مقيّد بالورشة (أ) فقط','ok');
+    r=await call('POST','/api/auth/login',{body:{identifier:subName,password:subPass}});
+    if(!r.ok){fail('دخول المستخدم الفرعي',r);throw 0;} tok2=r.data.token; step('دخول المستخدم الفرعي','ok');
+    r=await call('GET','/api/auth/me',{token:tok2}); const org2=(r.data.organizations||[])[0]?.organization_id||org;
+    r=await call('GET',FS+'/'+c+'?pageSize=300',{token:tok2,org:org2});
+    const names=(r.data.documents||[]).map(d=>d.name);
+    const seesA=names.some(n=>n.endsWith('/'+idA)),seesB=names.some(n=>n.endsWith('/'+idB));
+    step('المستخدم يشوف ورشته (أ)',seesA?'ok':'bad'); step('المستخدم ما بيشوف الورشة (ب)',!seesB?'ok':'bad');
+    r=await call('GET',FS+'/'+c+'/'+idB,{token:tok,org}); const revB=r.data.updateTime;
+    r=await call('PATCH',FS+'/'+c+'/'+idB,{token:tok2,org:org2,body:wsBody(idB),headers:{'If-Match':String(revB)}});
+    step('منع تعديل الورشة (ب) من المستخدم',[403,404].includes(r.status)?'ok':'bad','HTTP '+r.status);
+    r=await call('PATCH',FS+'/'+c+'/'+idC,{token:tok2,org:org2,body:wsBody(idC),headers:{'If-None-Match':'*'}});
+    step('منع إنشاء ورشة جديدة بدون صلاحية',r.status===403?'ok':'bad','HTTP '+r.status);
+    if(r.ok){ const g=await call('GET',FS+'/'+c+'/'+idC,{token:tok,org}); await call('DELETE',FS+'/'+c+'/'+idC,{token:tok,org,headers:{'If-Match':String(g.data.updateTime)}}); }
+    r=await call('GET','/api/storage',{token:tok2,org:org2});
+    step('منع المستخدم من رؤية سعة التخزين',r.status===403?'ok':'bad','HTTP '+r.status);
+    r=await call('GET','/api/orgs/'+org2+'/members',{token:tok2});
+    step('منع المستخدم من إدارة الحسابات',r.status===403?'ok':'bad','HTTP '+r.status);
+    r=await call('GET',FS+'/'+c+'/'+idA,{token:tok2,org:org2}); const revA=r.data.updateTime;
+    r=await call('PATCH',FS+'/'+c+'/'+idA,{token:tok2,org:org2,body:wsBody(idA),headers:{'If-Match':String(revA)}});
+    step('تعديل المستخدم على ورشته (أ)','info','HTTP '+r.status+(r.ok?' (مسموح)':' (ممنوع: '+JSON.stringify(r.data).slice(0,80)+')'));
+  }catch(e){ if(e!==0)step('خطأ غير متوقع','bad',String(e)); }
+  finally{
+    try{ if(tok2)await call('POST','/api/auth/logout',{token:tok2}); }catch{}
+    try{ if(tok&&org){
+      for(const d of [idA,idB]){ const g=await call('GET',FS+'/'+c+'/'+d,{token:tok,org}); if(g.ok)await call('DELETE',FS+'/'+c+'/'+d,{token:tok,org,headers:{'If-Match':String(g.data.updateTime)}}); }
+      if(memberId)await call('DELETE','/api/orgs/'+org+'/members/'+memberId,{token:tok});
+      await call('POST','/api/auth/logout',{token:tok});
+      step('تنظيف الورشات والمستخدم التجريبي','ok');
+    } }catch(e){ step('تنظيف','info',String(e)); }
+    const v=document.getElementById('verdict');v.style.display='block';
+    const bad=results.some(x=>x.status==='bad');
+    v.style.background=bad?'#7f1d1d':'#14532d';
+    v.textContent=bad?'❌ في مشكلة بالصلاحيات. صوّر هالشاشة وابعتها لـ Claude.':'✅ الصلاحيات شغّالة: المستخدم مقيّد بورشته ومحجوب عن الباقي.';
+    btns.forEach(b=>b.disabled=false);
   }
 };
 </script>

@@ -1186,6 +1186,182 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
     }
   }
 
+  // ---- Storage meter and Google Drive proxy (added) ----------------------------
+  if ((request.method === "GET" && path === "/api/storage") || (request.method === "POST" && path === "/api/drive")) {
+    const token = bearer(request);
+    if (!token) return json(request, env, { error: "Authentication required" }, 401);
+    const organizationId = request.headers.get("x-organization-id") || "";
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuidRe.test(organizationId)) return json(request, env, { error: "Invalid organizationId" }, 400);
+    try {
+      const tokenHash = await sha256(token);
+      const actorRows = await sql`SELECT s.user_id,om.role,om.allowed_workshops,om.permissions
+        FROM user_sessions s JOIN app_users u ON u.id=s.user_id
+        JOIN organization_members om ON om.user_id=u.id AND om.organization_id=${organizationId}
+        JOIN organizations o ON o.id=om.organization_id
+        WHERE s.token_hash=${tokenHash} AND s.expires_at>NOW() AND s.revoked_at IS NULL
+          AND u.disabled_at IS NULL AND om.member_status='active' AND o.deleted_at IS NULL LIMIT 1`;
+      const actor = actorRows[0];
+      if (!actor) return json(request, env, { error: "Organization access denied" }, 403);
+      const owner = actor.role === "owner", manager = actor.role === "manager";
+      const staff = owner || manager;
+      const perms = actor.permissions || {};
+      const can = key => staff || perms[key] === true;
+      const fullScope = owner || (manager && (!Array.isArray(actor.allowed_workshops) || actor.allowed_workshops.length === 0));
+      const allowedIds = new Set(Array.isArray(actor.allowed_workshops) ? actor.allowed_workshops.map(String) : []);
+      const fileScope = Array.isArray(perms.filesWorkshops) ? new Set(perms.filesWorkshops.map(String)) : null;
+      const filesAccess = ws => !!ws && (fullScope || allowedIds.has(String(ws.id))) && (staff || !fileScope || fileScope.has(String(ws.id)));
+
+      if (path === "/api/storage") {
+        if (!staff) return json(request, env, { error: "Insufficient permissions" }, 403);
+        const docs = await sql`SELECT COALESCE(SUM(octet_length(fields::text)),0) AS bytes,COUNT(*) AS docs,
+            COALESCE(SUM(octet_length(fields::text)) FILTER (WHERE collection_name='workshops_files_store'),0) AS file_bytes
+          FROM legacy_cloud_documents WHERE organization_id=${organizationId}`;
+        let databaseBytes = null;
+        try { const r = await sql`SELECT pg_database_size(current_database()) AS bytes`; databaseBytes = Number(r[0]?.bytes) || null; } catch { /* optional */ }
+        let drive = { bytes: 0, files: 0 };
+        try {
+          const r = await sql`SELECT COALESCE(SUM(size_bytes),0) AS bytes,COUNT(*) AS files FROM drive_file_registry
+            WHERE organization_id=${organizationId} AND deleted_at IS NULL`;
+          drive = { bytes: Number(r[0]?.bytes) || 0, files: Number(r[0]?.files) || 0 };
+        } catch { /* migration 016 not applied */ }
+        return json(request, env, {
+          database: { usedBytes: databaseBytes, dataBytes: Number(docs[0]?.bytes) || 0, fileBytes: Number(docs[0]?.file_bytes) || 0,
+            documents: Number(docs[0]?.docs) || 0, limitBytes: 1024 * 1024 * 1024 },
+          drive: { usedBytes: drive.bytes, files: drive.files, limitBytes: 15 * 1024 * 1024 * 1024, configured: !!(env.DRIVE_BRIDGE_URL && env.DRIVE_BRIDGE_SECRET) },
+        });
+      }
+
+      // POST /api/drive
+      let body; try { body = await request.json(); } catch { return json(request, env, { error: "Invalid JSON" }, 400); }
+      const action = typeof body?.action === "string" ? body.action : "";
+      if (!env.DRIVE_BRIDGE_URL || !env.DRIVE_BRIDGE_SECRET)
+        return json(request, env, { error: "بوابة Google Drive غير مضبوطة على الخادم." }, 503);
+      const bridge = async payload => {
+        let r;
+        try {
+          r = await fetch(env.DRIVE_BRIDGE_URL, { method: "POST", redirect: "follow",
+            headers: { "content-type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ ...payload, bridgeSecret: env.DRIVE_BRIDGE_SECRET }) });
+        } catch { throw Object.assign(new Error("تعذر الوصول إلى بوابة Google Drive."), { drive: true }); }
+        let data = null; try { data = await r.json(); } catch { /* handled below */ }
+        if (!r.ok || !data || data.ok !== true) throw Object.assign(new Error((data && data.err) || "فشل الاتصال ببوابة Google Drive."), { drive: true });
+        return data;
+      };
+      const findWorkshop = async key => {
+        if (typeof key !== "string" || !key || key.length > 120) return null;
+        const rows = await sql`SELECT id,name FROM workshops WHERE organization_id=${organizationId} AND deleted_at IS NULL
+          AND (legacy_id=${key} OR id::text=${key}) LIMIT 1`;
+        return rows[0] || null;
+      };
+      const findFile = async driveId => {
+        if (typeof driveId !== "string" || !driveId || driveId.length > 200) return null;
+        const rows = await sql`SELECT r.id,r.drive_file_id,r.folder_name,r.workshop_id,r.size_bytes,r.mime_type,r.deleted_at
+          FROM drive_file_registry r WHERE r.organization_id=${organizationId} AND r.drive_file_id=${driveId} LIMIT 1`;
+        return rows[0] || null;
+      };
+      const denied = () => json(request, env, { error: "لا تملك صلاحية على ملفات هذه الورشة." }, 403);
+      const register = (workshopId, folder, driveId, name, mime, size) => sql`INSERT INTO drive_file_registry
+        (organization_id,workshop_id,folder_name,drive_file_id,file_name,mime_type,size_bytes,created_by)
+        VALUES (${organizationId},${workshopId},${folder},${driveId},${name},${mime},${size},${actor.user_id})
+        ON CONFLICT (organization_id,drive_file_id) DO NOTHING`;
+
+      if (action === "ping") {
+        const r = await bridge({ a: "ping" });
+        return json(request, env, { ok: true, folder: r.folder || "" });
+      }
+      if (action === "init") {
+        if (!can("filesUpload")) return denied();
+        const ws = await findWorkshop(body.wsId);
+        if (!filesAccess(ws)) return denied();
+        const size = Number(body.size);
+        if (!Number.isSafeInteger(size) || size < 0 || size > 500 * 1024 * 1024)
+          return json(request, env, { error: "حجم الملف غير صالح أو أكبر من 500MB" }, 400);
+        const name = String(body.name || "file").slice(0, 180);
+        const mime = String(body.mime || "application/octet-stream").slice(0, 120);
+        const r = await bridge({ a: "init", ws: ws.name, name, mime, size });
+        if (r.done) {
+          await register(ws.id, ws.name, String(r.id), name, mime, 0);
+          return json(request, env, { done: true, id: r.id });
+        }
+        const s = await sql`INSERT INTO drive_upload_sessions
+          (organization_id,user_id,workshop_id,folder_name,session_url,file_name,mime_type,expected_size)
+          VALUES (${organizationId},${actor.user_id},${ws.id},${ws.name},${String(r.session)},${name},${mime},${size}) RETURNING id`;
+        return json(request, env, { done: false, sessionId: s[0].id });
+      }
+      if (action === "chunk") {
+        if (!can("filesUpload")) return denied();
+        const sessionId = String(body.sessionId || "");
+        if (!uuidRe.test(sessionId)) return json(request, env, { error: "جلسة رفع غير صالحة" }, 400);
+        const data = typeof body.data === "string" ? body.data : "";
+        if (!data || data.length > 1_500_000) return json(request, env, { error: "دفعة الرفع غير صالحة" }, 400);
+        const rows = await sql`SELECT id,workshop_id,folder_name,session_url,file_name,mime_type,expected_size,uploaded_bytes
+          FROM drive_upload_sessions WHERE id=${sessionId}::uuid AND organization_id=${organizationId}
+            AND user_id=${actor.user_id} AND completed_at IS NULL AND expires_at>NOW() LIMIT 1`;
+        const sess = rows[0];
+        if (!sess) return json(request, env, { error: "انتهت جلسة الرفع. أعد المحاولة." }, 404);
+        const start = Number(body.start), size = Number(sess.expected_size);
+        if (!Number.isSafeInteger(start) || start !== Number(sess.uploaded_bytes) || Number(body.size) !== size)
+          return json(request, env, { error: "ترتيب دفعات الرفع غير صحيح" }, 409);
+        const r = await bridge({ a: "chunk", session: sess.session_url, start, size, mime: sess.mime_type, data });
+        if (r.done) {
+          await register(sess.workshop_id, sess.folder_name, String(r.id), sess.file_name, sess.mime_type, size);
+          await sql`UPDATE drive_upload_sessions SET completed_at=NOW(),uploaded_bytes=${size},drive_file_id=${String(r.id)} WHERE id=${sess.id}`;
+          return json(request, env, { done: true, id: r.id, nextStart: size });
+        }
+        const next = Number(r.nextStart);
+        if (!Number.isSafeInteger(next) || next <= start || next > size) return json(request, env, { error: "رد غير متوقع من Drive" }, 502);
+        await sql`UPDATE drive_upload_sessions SET uploaded_bytes=${next} WHERE id=${sess.id}`;
+        return json(request, env, { done: false, nextStart: next });
+      }
+      if (action === "read") {
+        if (!can("filesDownload")) return denied();
+        const f = await findFile(String(body.id || ""));
+        if (!f || f.deleted_at) return json(request, env, { error: "الملف غير موجود" }, 404);
+        if (!filesAccess({ id: f.workshop_id })) return denied();
+        const start = Math.max(0, Math.floor(Number(body.start)) || 0);
+        const len = Math.min(1024 * 1024, Math.max(1, Math.floor(Number(body.len)) || 1024 * 1024));
+        const r = await bridge({ a: "read", id: f.drive_file_id, ws: f.folder_name, start, len });
+        return json(request, env, { size: r.size, mime: r.mime, name: r.name, data: r.data || "" });
+      }
+      if (action === "del") {
+        if (!can("filesDelete")) return denied();
+        const f = await findFile(String(body.id || ""));
+        if (!f || f.deleted_at) return json(request, env, { ok: true });
+        if (!filesAccess({ id: f.workshop_id })) return denied();
+        await bridge({ a: "del", id: f.drive_file_id, ws: f.folder_name });
+        await sql`UPDATE drive_file_registry SET deleted_at=NOW() WHERE id=${f.id}`;
+        return json(request, env, { ok: true });
+      }
+      if (action === "has") {
+        if (!can("filesView")) return denied();
+        const ids = Array.isArray(body.ids) ? body.ids.filter(x => typeof x === "string" && x && x.length <= 200).slice(0, 100) : [];
+        const map = {}; ids.forEach(id => { map[id] = false; });
+        if (!ids.length) return json(request, env, { map });
+        const rows = await sql`SELECT drive_file_id,folder_name,workshop_id FROM drive_file_registry
+          WHERE organization_id=${organizationId} AND deleted_at IS NULL AND drive_file_id = ANY(${ids}::text[])`;
+        const items = rows.filter(r => filesAccess({ id: r.workshop_id })).map(r => ({ id: r.drive_file_id, ws: r.folder_name }));
+        if (items.length) { const r = await bridge({ a: "has", items }); Object.assign(map, r.map || {}); }
+        return json(request, env, { map });
+      }
+      if (action === "copy") {
+        if (!can("filesDownload") || !can("filesUpload")) return denied();
+        const f = await findFile(String(body.id || ""));
+        if (!f || f.deleted_at) return json(request, env, { error: "الملف غير موجود" }, 404);
+        const target = await findWorkshop(body.targetWsId);
+        if (!filesAccess({ id: f.workshop_id }) || !filesAccess(target)) return denied();
+        const r = await bridge({ a: "copy", id: f.drive_file_id, wsSource: f.folder_name, wsTarget: target.name });
+        await register(target.id, target.name, String(r.id), String(r.name || "file"), String(r.mime || f.mime_type), Number(r.size) || Number(f.size_bytes) || 0);
+        return json(request, env, { id: r.id });
+      }
+      return json(request, env, { error: "Unknown action" }, 400);
+    } catch (error) {
+      if (error?.drive) return json(request, env, { error: error.message }, 502);
+      console.error("DRIVE_OR_STORAGE_FAILED", { name: error?.name || "Error", code: error?.code || error?.cause?.code || "NO_CODE" });
+      return json(request, env, { error: "Storage service unavailable", code: error?.code || error?.cause?.code || "NO_CODE" }, 503);
+    }
+  }
+
   if (request.method === "POST" && path === "/api/auth/logout") {
     try {
       const token = bearer(request);

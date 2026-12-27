@@ -641,9 +641,22 @@ button:focus-visible, a:focus-visible {
                         </button>
                     </div>
 
-                    <!-- لا نعرض رقماً تقديرياً على أنه مساحة تخزين سحابية فعلية -->
-                    <div class="order-last w-full md:order-none md:w-auto bg-slate-800/80 border border-slate-700 rounded-2xl px-3 py-2 text-center">
-                        <span class="text-[11px] font-bold text-slate-300">قياس مساحة التخزين السحابية الفعلية قيد التجهيز</span>
+                    <!-- مؤشر السعة الفعلية (يُقرأ من الخادم، للمدير والمدير المساعد فقط) -->
+                    <div id="storageMeterBox" class="hidden order-last w-full md:order-none md:w-auto bg-slate-800/80 border border-slate-700 rounded-2xl px-3 py-1.5 space-y-1">
+                        <div class="flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="text-[11px] font-bold text-slate-400 shrink-0">قاعدة البيانات (1 GB)</span>
+                                <span id="cloudRemainingPct" class="text-xs font-black text-emerald-400 shrink-0">--</span>
+                                <span id="cloudUsedText" class="text-[10px] font-bold text-slate-400 truncate"></span>
+                            </div>
+                            <div class="w-16 sm:w-24 h-2 bg-slate-700 rounded-full overflow-hidden shrink-0">
+                                <div id="cloudCapacityBar" class="h-full bg-gradient-to-r from-emerald-400 to-teal-300 transition-all duration-500" style="width: 100%"></div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 text-[11px] font-bold text-slate-400">
+                            <span>Google Drive:</span>
+                            <span id="driveUsedText" class="truncate">--</span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2881,19 +2894,44 @@ button:focus-visible, a:focus-visible {
             }
         }
 
-        function updateCloudCapacityMeter() {
-            const jsonBytes = new TextEncoder().encode(JSON.stringify(appState)).length + (Number(window.__wsFilesBytes) || 0);
-            const usedMB = (jsonBytes / (1024 * 1024)).toFixed(2);
-            const usedPct = Math.min(100, (jsonBytes / CLOUD_MAX_BYTES) * 100);
-            const remainingPct = Math.max(0, 100 - usedPct).toFixed(2);
-
-            const pctEl = document.getElementById('cloudRemainingPct');
-            const textEl = document.getElementById('cloudUsedText');
-            const barEl = document.getElementById('cloudCapacityBar');
-
-            if (pctEl) pctEl.textContent = `${remainingPct}%`;
-            if (textEl) textEl.textContent = `(${usedMB} MB / 1024 MB)`;
-            if (barEl) barEl.style.width = `${Math.max(2, remainingPct)}%`;
+        let storageMeterLastFetch = 0, storageMeterWarned = false;
+        function formatStorageBytes(n) {
+            const v = Number(n) || 0;
+            if (v >= 1024 * 1024 * 1024) return (v / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+            return (v / (1024 * 1024)).toFixed(v >= 10 * 1024 * 1024 ? 0 : 1) + ' MB';
+        }
+        async function updateCloudCapacityMeter(force) {
+            const box = document.getElementById('storageMeterBox');
+            if (!box) return;
+            const isStaff = !!currentUser && (currentUser.role === 'admin' || currentUser.role === 'manager');
+            box.classList.toggle('hidden', !isStaff);
+            if (!isStaff || !window.neonClient || !window.neonClient.isAuthenticated()) return;
+            if (force !== true && Date.now() - storageMeterLastFetch < 60000) return;
+            storageMeterLastFetch = Date.now();
+            try {
+                const info = await window.neonClient.api('/api/storage');
+                const db = info.database || {}, drive = info.drive || {};
+                const used = Number(db.usedBytes) || Number(db.dataBytes) || 0;
+                const limit = Number(db.limitBytes) || 1024 * 1024 * 1024;
+                const usedPct = Math.min(100, (used / limit) * 100);
+                const pctEl = document.getElementById('cloudRemainingPct');
+                const textEl = document.getElementById('cloudUsedText');
+                const barEl = document.getElementById('cloudCapacityBar');
+                if (pctEl) {
+                    pctEl.textContent = `${Math.max(0, 100 - usedPct).toFixed(1)}% متبقي`;
+                    pctEl.className = 'text-xs font-black shrink-0 ' + (usedPct >= 90 ? 'text-red-400' : usedPct >= 70 ? 'text-amber-400' : 'text-emerald-400');
+                }
+                if (textEl) textEl.textContent = `(${formatStorageBytes(used)} / ${formatStorageBytes(limit)})`;
+                if (barEl) barEl.style.width = `${Math.max(2, 100 - usedPct)}%`;
+                const driveEl = document.getElementById('driveUsedText');
+                if (driveEl) driveEl.textContent = drive.configured
+                    ? `${drive.files || 0} ملف • ${formatStorageBytes(drive.usedBytes)} (من 15 GB لحساب Google كاملاً)`
+                    : 'غير مربوط';
+                if (usedPct >= 90 && !storageMeterWarned) {
+                    storageMeterWarned = true;
+                    showToast('مساحة قاعدة البيانات السحابية شارفت على الامتلاء. خذ نسخة احتياطية.', '⚠️');
+                }
+            } catch (e) { /* يبقى آخر عرض؛ لا نزعج المستخدم */ }
         }
 
         function pickRicherWorkshop(wsA, wsB) {
