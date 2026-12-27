@@ -24,6 +24,7 @@ button:disabled{opacity:.5}
 <input id="p" type="password" placeholder="كلمة المرور" autocomplete="current-password">
 <button id="go">1) فحص الحفظ والإضافة</button>
 <button id="go2" style="background:#7c3aed">2) فحص المستخدمين والصلاحيات</button>
+<button id="go3" style="background:#059669">3) فحص Google Drive</button>
 <div id="out"></div>
 <div id="verdict"></div>
 </div>
@@ -152,6 +153,62 @@ document.getElementById('go2').onclick=async function(){
     const bad=results.some(x=>x.status==='bad');
     v.style.background=bad?'#7f1d1d':'#14532d';
     v.textContent=bad?'❌ في مشكلة بالصلاحيات. صوّر هالشاشة وابعتها لـ Claude.':'✅ الصلاحيات شغّالة: المستخدم مقيّد بورشته ومحجوب عن الباقي.';
+    btns.forEach(b=>b.disabled=false);
+  }
+};
+
+function driveHint(r){
+  const msg=JSON.stringify(r.data||{});
+  if(r.status===503&&/غير مضبوطة/.test(msg))return 'المتغيران DRIVE_BRIDGE_URL و DRIVE_BRIDGE_SECRET غير موجودين على الـ Worker (أو لم يتم نشره بعد الإضافة).';
+  if(/غير مصرح/.test(msg))return 'كلمة السر مختلفة: BRIDGE_SECRET بسكربت Google لازم يطابق DRIVE_BRIDGE_SECRET بـ Cloudflare حرفاً بحرف.';
+  if(/تعذر الوصول/.test(msg))return 'الـ Worker ما قدر يوصل للرابط. تأكد من DRIVE_BRIDGE_URL (لازم ينتهي بـ /exec وبدون مسافات).';
+  if(/فشل الاتصال/.test(msg))return 'رد غير متوقع من Google: غالباً النشر مو "Anyone"، أو ما تمت الموافقة على الأذونات، أو لازم تعمل New deployment بعد أي تعديل بالسكربت.';
+  if(r.status===403)return 'صلاحية: لازم تكون مالك أو مدير.';
+  return '';
+}
+function dfail(title,r){step(title,'bad','HTTP '+r.status+' — '+JSON.stringify(r.data).slice(0,220)+(driveHint(r)?'\n⇒ '+driveHint(r):''));}
+document.getElementById('go3').onclick=async function(){
+  const btns=[document.getElementById('go'),document.getElementById('go2'),this];btns.forEach(b=>b.disabled=true);
+  out.innerHTML='';results=[];document.getElementById('verdict').style.display='none';
+  const id=document.getElementById('u').value.trim(),pw=document.getElementById('p').value;
+  const c='workshops_accounting_sync',docId='ws_doc_diagD'+Date.now(),wsId=docId.slice(7);
+  let tok='',org='',driveFile='',made=false;
+  const D=(body)=>call('POST','/api/drive',{token:tok,org,body});
+  try{
+    let r=await call('POST','/api/auth/login',{body:{identifier:id,password:pw}});
+    if(!r.ok){fail('تسجيل الدخول',r);throw 0;} tok=r.data.token; step('تسجيل الدخول','ok');
+    r=await call('GET','/api/auth/me',{token:tok}); org=(r.data.organizations||[])[0]?.organization_id; if(!org){fail('قراءة الشركة',r);throw 0;}
+    r=await call('GET','/api/storage',{token:tok,org});
+    if(r.ok){const d=r.data.drive||{};step('الـ Worker شايف إعدادات درايف',d.configured?'ok':'bad',d.configured?'':'DRIVE_BRIDGE_URL / DRIVE_BRIDGE_SECRET ناقصين بالـ Worker');}
+    else step('قراءة سعة التخزين','info','HTTP '+r.status+' (الـ Worker ربما قديم)');
+    r=await D({action:'ping'});
+    if(r.ok)step('الاتصال بسكربت درايف','ok','مجلد: '+(r.data.folder||'')); else {dfail('الاتصال بسكربت درايف',r);throw 0;}
+    const body={fields:{payload:{stringValue:JSON.stringify({id:wsId,name:'فحص درايف',description:'',currencyMode:'DUAL',active:true,order:0,categories:[],transactions:[],professionLedgers:[]})},updatedAt:{integerValue:String(Date.now())}}};
+    r=await call('PATCH',FS+'/'+c+'/'+docId,{token:tok,org,body,headers:{'If-None-Match':'*'}});
+    if(!r.ok){fail('إنشاء ورشة تجريبية',r);throw 0;} made=true;
+    r=await D({action:'init',wsId,name:'test.txt',mime:'text/plain',size:5});
+    if(!r.ok){dfail('بدء رفع ملف',r);throw 0;} step('بدء رفع ملف','ok');
+    if(r.data.done){driveFile=r.data.id;}
+    else{
+      const r2=await D({action:'chunk',sessionId:r.data.sessionId,start:0,size:5,mime:'text/plain',data:btoa('hello')});
+      if(!r2.ok||!r2.data.done){dfail('رفع محتوى الملف',r2);throw 0;} driveFile=r2.data.id; step('رفع محتوى الملف','ok');
+    }
+    r=await D({action:'read',id:driveFile,start:0,len:1048576});
+    if(r.ok&&r.data.data===btoa('hello'))step('تنزيل الملف ومطابقة محتواه','ok'); else dfail('تنزيل الملف',r);
+    r=await D({action:'has',ids:[driveFile]});
+    if(r.ok&&r.data.map&&r.data.map[driveFile]===true)step('الملف موجود بدرايف','ok'); else dfail('التحقق من وجود الملف',r);
+    r=await D({action:'del',id:driveFile});
+    if(r.ok)step('حذف الملف من درايف','ok'); else dfail('حذف الملف',r);
+    driveFile='';
+  }catch(e){ if(e!==0)step('خطأ غير متوقع','bad',String(e)); }
+  finally{
+    try{ if(driveFile)await D({action:'del',id:driveFile}); }catch{}
+    try{ if(tok&&org&&made){ const g=await call('GET',FS+'/'+c+'/'+docId,{token:tok,org}); if(g.ok)await call('DELETE',FS+'/'+c+'/'+docId,{token:tok,org,headers:{'If-Match':String(g.data.updateTime)}}); step('تنظيف الورشة التجريبية','ok'); } }catch{}
+    try{ if(tok)await call('POST','/api/auth/logout',{token:tok}); }catch{}
+    const v=document.getElementById('verdict');v.style.display='block';
+    const bad=results.some(x=>x.status==='bad');
+    v.style.background=bad?'#7f1d1d':'#14532d';
+    v.textContent=bad?'❌ درايف مو شغّال بعد. اقرأ السطر اللي تحت ⇒ أو صوّر الشاشة وابعتها لـ Claude.':'✅ درايف شغّال: رفع وتنزيل وحذف.';
     btns.forEach(b=>b.disabled=false);
   }
 };
