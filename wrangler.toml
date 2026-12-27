@@ -3,6 +3,8 @@ main = "worker-index.js"
 compatibility_date = "2026-12-15"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
+# يحفظ المتغيرات المضافة من لوحة Cloudflare (مثل DRIVE_BRIDGE_URL) عند كل نشر جديد
+keep_vars = true
 
 [vars]
 SESSION_DAYS = "7"
