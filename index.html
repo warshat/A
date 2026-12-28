@@ -2125,6 +2125,7 @@ button:focus-visible, a:focus-visible {
         const cloudDocVersions = new Map();
         window.__warshatCloudDocVersions = cloudDocVersions;
         let cloudWriteConflict = false;
+        let cloudMutationEpoch = 0; // يزيد عند بدء/انتهاء أي حفظ: نتائج المزامنة الخلفية القديمة تُهمل
 
         async function getNeonClient() {
             if (window.neonClientReady) await window.neonClientReady;
@@ -2173,6 +2174,7 @@ button:focus-visible, a:focus-visible {
                     requestInit.headers = headers;
                 }
                 const response = await client.fetchRaw(relativePath, requestInit);
+                window.__lastApiOkAt = Date.now();
                 if (versionedDocId && response.ok && (method === 'PATCH' || method === 'DELETE')) {
                     if (method === 'DELETE') cloudDocVersions.delete(versionedDocId);
                     else {
@@ -2783,6 +2785,7 @@ button:focus-visible, a:focus-visible {
             const docs = [];
             let pageToken = '';
             const seenTokens = new Set();
+            const epochAtStart = cloudMutationEpoch;
             do {
                 const url = `${FIRESTORE_ROOT_URL}/${collectionName}?pageSize=300${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
                 const res = await fetch(url, { cache: 'no-store' });
@@ -2790,7 +2793,8 @@ button:focus-visible, a:focus-visible {
                 const data = await res.json();
                 if (!data || !Array.isArray(data.documents)) throw new Error(`استجابة غير صالحة للمجموعة ${collectionName}`);
                 docs.push(...data.documents);
-                if (collectionName === FIRESTORE_COLLECTION) {
+                if (collectionName === FIRESTORE_COLLECTION && epochAtStart === cloudMutationEpoch) {
+                    // إذا جرى حفظ أثناء هذا التحميل فأرقام النسخ هنا قديمة: لا نكتب فوق الأحدث
                     for (const doc of data.documents) {
                         const docId = String(doc?.name || '').split('/').pop();
                         if (docId && doc.updateTime !== undefined) cloudDocVersions.set(docId, String(doc.updateTime));
@@ -2949,9 +2953,11 @@ button:focus-visible, a:focus-visible {
             return txB > txA ? wsB : wsA;
         }
 
-        async function fetchFromCloud(isBackgroundPoll = false) {
-            if (isSavingToCloud || (cloudWriteConflict && isBackgroundPoll)) return false;
-            if (cloudWriteConflict && !isBackgroundPoll) {
+        async function fetchFromCloud(isBackgroundPoll = false, healConflict = false) {
+            if (isSavingToCloud || (cloudWriteConflict && isBackgroundPoll && !healConflict)) return false;
+            if (isBackgroundPoll) window.__lastPollAt = Date.now();
+            const pollEpoch = cloudMutationEpoch;
+            if (cloudWriteConflict && !isBackgroundPoll && !healConflict) {
                 showToast('هناك تعارض حفظ. بقيت تعديلاتك الحالية كما هي؛ لا تُعد التحميل قبل حفظ نسخة منها.', '⚠️');
                 return false;
             }
@@ -2962,6 +2968,9 @@ button:focus-visible, a:focus-visible {
                 }
 
                 const allDocs = await fetchAllDocsInCollection(FIRESTORE_COLLECTION);
+
+                // المزامنة الخلفية: إذا بدأ/انتهى حفظ أثناء التحميل فهذه النتيجة قديمة، نتجاهلها بدل أن تمحو تعديلات المستخدم
+                if (isBackgroundPoll && !healConflict && (isSavingToCloud || pollEpoch !== cloudMutationEpoch)) return false;
 
                 const masterDoc = allDocs.find(d => d.name.endsWith(`/${MASTER_DOC_ID}`));
                 const backupLatestDoc = allDocs.find(d => d.name.endsWith(`/${BACKUP_LATEST_DOC_ID}`));
@@ -3017,6 +3026,16 @@ button:focus-visible, a:focus-visible {
                         photoDocs
                     );
                     const newHash = JSON.stringify(normalized);
+                    if (healConflict) {
+                        // محاولة شفاء تلقائي: إذا نسخة السحابة تطابق ما عندنا فالتعارض كان رقم نسخة قديماً فقط
+                        if (newHash === JSON.stringify(appState)) {
+                            cloudWriteConflict = false;
+                            lastCloudHash = newHash;
+                            updateCloudStatusUI(true);
+                            return true;
+                        }
+                        return false;
+                    }
                     if (newHash !== lastCloudHash) {
                         appState = normalized;
                         lastCloudHash = newHash;
@@ -3052,7 +3071,14 @@ button:focus-visible, a:focus-visible {
                             } else if (accessible.length === 0) {
                                 activeWorkshopId = null;
                             }
-                            refreshAllViewsAfterSync();
+                            if (isBackgroundPoll) {
+                                const keepY = window.scrollY;
+                                refreshAllViewsAfterSync();
+                                requestAnimationFrame(() => window.scrollTo(0, keepY));
+                                setTimeout(() => window.scrollTo(0, keepY), 80);
+                            } else {
+                                refreshAllViewsAfterSync();
+                            }
                         }
                     }
                 } else if (!isBackgroundPoll) {
@@ -3099,6 +3125,7 @@ button:focus-visible, a:focus-visible {
             }
 
             isSavingToCloud = true;
+            cloudMutationEpoch++;
             updateCloudStatusUI(true, 'جاري الحفظ بالسحابة...');
             try {
                 try { if (typeof auditCaptureChanges === 'function') auditCaptureChanges(); } catch (auditErr) { console.warn('audit skipped', auditErr); }
@@ -3328,6 +3355,7 @@ button:focus-visible, a:focus-visible {
                 if (String(err?.message || '').includes('Cloud Save Failed: 409')) {
                     cloudWriteConflict = true;
                     updateCloudStatusUI(false, 'تعارض حفظ — يلزم تحديث البيانات');
+                    setTimeout(() => { try { fetchFromCloud(true, true); } catch (e) {} }, 1200);
                     showToast('سبقك مستخدم آخر بالحفظ. لم تُقبل هذه العملية؛ احتفظ بتعديلاتك الحالية قبل تحديث البيانات.', '⚠️');
                 } else {
                     updateCloudStatusUI(false, 'فشل الحفظ السحابي!');
@@ -3337,11 +3365,18 @@ button:focus-visible, a:focus-visible {
                 return false;
             } finally {
                 isSavingToCloud = false;
+                cloudMutationEpoch++;
             }
         }
 
         async function manualCloudSync() {
             const icon = document.getElementById('syncSpinnerIcon');
+            if (cloudWriteConflict) {
+                if (!window.confirm('يوجد تعارض حفظ. تحميل نسخة السحابة سيستبدل أي تعديلات غير محفوظة على هذه الشاشة. هل تريد المتابعة؟')) return;
+                cloudWriteConflict = false;
+                cloudDocVersions.clear();
+                lastCloudHash = '';
+            }
             if (icon) icon.classList.add('animate-spin');
             const ok = await fetchFromCloud(false);
             if (icon) icon.classList.remove('animate-spin');
@@ -3493,10 +3528,19 @@ button:focus-visible, a:focus-visible {
 
             clearInterval(syncIntervalHandle);
             syncIntervalHandle = setInterval(() => {
-                if (currentUser && !isModalOpen && !isReorderMode && !isSavingToCloud) {
+                if (currentUser && !document.hidden && !isModalOpen && !isReorderMode && !isSavingToCloud) {
                     fetchFromCloud(true);
                 }
-            }, 12000);
+            }, 30000);
+            if (!window.__pollVisibilityWired) {
+                window.__pollVisibilityWired = true;
+                document.addEventListener('visibilitychange', () => {
+                    if (!document.hidden && currentUser && !isModalOpen && !isReorderMode && !isSavingToCloud
+                        && Date.now() - (window.__lastPollAt || 0) > 10000) {
+                        fetchFromCloud(true);
+                    }
+                });
+            }
         }
 
         function openMandatoryProfileNameModal() {
@@ -9495,19 +9539,21 @@ function exportProfessionLedgerExcelLegacy(){
     }
     function probe() {
         if (busy) return;
-        if (!navigator.onLine) { fails = 2; setDown(true); return; }
+        if (!navigator.onLine) { fails = 3; setDown(true); return; }
+        // إذا نجح طلب حقيقي للسحابة مؤخراً فالاتصال سليم: لا حاجة لفحص إضافي
+        if (window.__lastApiOkAt && Date.now() - window.__lastApiOkAt < 20000) { fails = 0; setDown(false); return; }
         busy = true;
         var ctrl = ('AbortController' in window) ? new AbortController() : null;
-        var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 3500);
+        var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 8000);
         fetch(origin() + '/?_nc=' + Date.now(), { mode: 'no-cors', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
             .then(function () { fails = 0; setDown(false); })
             .catch(function (e) {
-                if (e && e.name === 'AbortError') { fails++; if (fails >= 2) setDown(true); }
-                else setDown(true); // فشل شبكة فوري = لا اتصال
+                fails++;
+                if (fails >= 3) setDown(true); // لا نعلن الانقطاع إلا بعد 3 فحوصات فاشلة متتالية (VPN/شبكة بطيئة)
             })
             .then(function () { clearTimeout(to); busy = false; });
     }
-    setInterval(function () { if (!document.hidden) probe(); }, 3000);
+    setInterval(function () { if (!document.hidden) probe(); }, 10000);
     ['offline', 'online', 'focus'].forEach(function (ev) { window.addEventListener(ev, probe); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) probe(); });
     if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', probe);
