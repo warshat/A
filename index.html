@@ -916,6 +916,13 @@ button:focus-visible, a:focus-visible {
                                 <span>تصفية الحركات وتصدير التقارير</span>
                             </span>
                             <div id="exportPrintGroup" class="flex flex-wrap items-center gap-2">
+                                <label class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-xs font-extrabold text-slate-700 cursor-pointer select-none"
+                                    title="تُضاف صور كل بند تحته في PDF والواتساب والطباعة المباشرة">
+                                    <input type="checkbox" id="printIncludePhotos" class="w-4 h-4 accent-indigo-600"
+                                        onchange="try{localStorage.setItem('ws_print_photos',this.checked?'1':'0')}catch(e){}">
+                                    <span>🖼 مع الصور</span>
+                                </label>
+                                <script>(function(){try{document.getElementById('printIncludePhotos').checked=localStorage.getItem('ws_print_photos')==='1';}catch(e){}})();</script>
                                 <button onclick="exportWorkshopExcel()"
                                     class="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
                                     <span>📊</span>
@@ -6530,6 +6537,15 @@ button:focus-visible, a:focus-visible {
 
             const rows = getFilteredTransactions(ws);
             const totals = calculateFilteredListTotals(rows, fType);
+            const includePhotos = !!document.getElementById('printIncludePhotos')?.checked;
+            const safePhotosOf = (tx) => (Array.isArray(tx.photos) ? tx.photos : [])
+                .filter(src => typeof src === 'string' && src.startsWith('data:image/') && !/["'<>\s]/.test(src))
+                .slice(0, 2);
+            if (includePhotos) {
+                const photoTotal = rows.reduce((n, tx) => n + safePhotosOf(tx).length, 0);
+                if (photoTotal === 0) showToast('لا توجد صور مرفقة ضمن الحركات المعروضة', 'ℹ️');
+                else if (photoTotal > 40) showToast(`سيتم تضمين ${photoTotal} صورة؛ قد يكون التصدير بطيئاً والملف كبيراً`, '⏳');
+            }
 
             const typeSelect = document.getElementById('txFilterType');
             const currSelect = document.getElementById('txFilterCurrency');
@@ -6551,6 +6567,7 @@ button:focus-visible, a:focus-visible {
             }
             if (dFrom) filterNotes.push(`من: ${dFrom}`);
             if (dTo) filterNotes.push(`إلى: ${dTo}`);
+            if (includePhotos) filterNotes.push('مع الصور المرفقة');
 
             const contactLine = [
                 person ? `المسؤول: ${escapeHtml(person)}` : '',
@@ -6661,6 +6678,15 @@ button:focus-visible, a:focus-visible {
                         }
                     }
 
+                    const txPhotos = includePhotos ? safePhotosOf(tx) : [];
+                    const photoRowHtml = txPhotos.length
+                        ? `<tr class="${rowCls} corp-photo-row">
+                            <td colspan="5" style="padding:6px 8px; text-align:right;">
+                                ${txPhotos.map(src => `<img src="${src}" alt="" style="height:150px; max-width:48%; object-fit:contain; border:1px solid #cbd5e1; border-radius:6px; background:#fff; margin:0 0 0 8px; vertical-align:top; display:inline-block;">`).join('')}
+                            </td>
+                        </tr>`
+                        : '';
+
                     return `
                         <tr class="${rowCls}">
                             <td style="width:13%; white-space:nowrap; font-weight:700; color:#334155;">${escapeHtml(tx.date)}</td>
@@ -6669,6 +6695,7 @@ button:focus-visible, a:focus-visible {
                             <td style="width:37%; font-weight:600; color:#0f172a;">${escapeHtml(tx.description || '—')}</td>
                             <td style="width:22%; white-space:nowrap;">${amountHtml}</td>
                         </tr>
+                        ${photoRowHtml}
                     `;
                 }).join('');
 
@@ -6796,15 +6823,25 @@ button:focus-visible, a:focus-visible {
                 let currentRows = pageGroups[0];
                 let used = firstOffset + theadHeight;
 
+                // صف الصور يبقى مع صف حركته في نفس الصفحة
+                const units = [];
                 rows.forEach((row, i) => {
-                    const rowHeight = heights[i];
-                    if (used + rowHeight > pageLimit && currentRows.length > 0) {
+                    if (row.classList.contains('corp-photo-row') && units.length) {
+                        const last = units[units.length - 1];
+                        last.rows.push(row);
+                        last.h += heights[i];
+                    } else {
+                        units.push({ rows: [row], h: heights[i] });
+                    }
+                });
+                units.forEach((unit) => {
+                    if (used + unit.h > pageLimit && currentRows.length > 0) {
                         currentRows = [];
                         pageGroups.push(currentRows);
                         used = continuationHeight + theadHeight;
                     }
-                    currentRows.push(row.cloneNode(true));
-                    used += rowHeight;
+                    unit.rows.forEach(r => currentRows.push(r.cloneNode(true)));
+                    used += unit.h;
                 });
                 const firstPageRows = pageGroups[0];
                 const laterPages = pageGroups.slice(1);
@@ -6856,6 +6893,15 @@ button:focus-visible, a:focus-visible {
             }
         }
 
+        async function waitForSheetImages(sheet) {
+            const imgs = Array.from(sheet.querySelectorAll('img'));
+            if (!imgs.length) return;
+            const all = Promise.all(imgs.map(img => (img.complete && img.naturalWidth)
+                ? null
+                : (img.decode ? img.decode().catch(() => {}) : new Promise(r => { img.onload = img.onerror = r; }))));
+            await Promise.race([all, new Promise(r => setTimeout(r, 8000))]);
+        }
+
         function triggerActualPrintOrPdf(mode) {
             const ws = getActiveWorkshop();
             if (!ws) return;
@@ -6865,7 +6911,8 @@ button:focus-visible, a:focus-visible {
             if (mode === 'pdf' || mode === 'share') {
                 downloadDirectA4Pdf(ws, mode === 'share');
             } else {
-                setTimeout(() => {
+                setTimeout(async () => {
+                    await waitForSheetImages(document.getElementById('officialPrintSheet'));
                     paginateOfficialWorkshopReport();
                     window.print();
                 }, 250);
@@ -6930,6 +6977,7 @@ button:focus-visible, a:focus-visible {
                 window.scrollTo(0, 0);
 
                 await new Promise(resolve => setTimeout(resolve, 250));
+                await waitForSheetImages(sheet);
 
                 paginateOfficialWorkshopReport();
 
