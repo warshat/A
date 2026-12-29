@@ -2793,11 +2793,13 @@ button:focus-visible, a:focus-visible {
                 const data = await res.json();
                 if (!data || !Array.isArray(data.documents)) throw new Error(`استجابة غير صالحة للمجموعة ${collectionName}`);
                 docs.push(...data.documents);
-                if (collectionName === FIRESTORE_COLLECTION && opts.recordVersions !== false && epochAtStart === cloudMutationEpoch) {
+                if (collectionName === FIRESTORE_COLLECTION && epochAtStart === cloudMutationEpoch) {
                     // إذا جرى حفظ أثناء هذا التحميل فأرقام النسخ هنا قديمة: لا نكتب فوق الأحدث
                     for (const doc of data.documents) {
                         const docId = String(doc?.name || '').split('/').pop();
-                        if (docId && doc.updateTime !== undefined) cloudDocVersions.set(docId, String(doc.updateTime));
+                        if (!docId || doc.updateTime === undefined) continue;
+                        if (opts.versionFilter && !opts.versionFilter(docId)) continue;
+                        cloudDocVersions.set(docId, String(doc.updateTime));
                     }
                 }
                 const next = data.nextPageToken || '';
@@ -3109,7 +3111,24 @@ button:focus-visible, a:focus-visible {
             }
         }
 
-        async function saveToCloud(specificWorkshopIdToSync = null, deletedWorkshopId = null, allowEmptyReset = false) {
+        // الحفظ بالدور: حفظان متداخلان كانا يرسلان نفس رقم النسخة القديم فيرفض السيرفر الثاني (تعارض حفظ)
+        let saveToCloudQueue = Promise.resolve();
+        const saveToCloudPending = new Map();
+        function saveToCloud(specificWorkshopIdToSync = null, deletedWorkshopId = null, allowEmptyReset = false) {
+            const key = `${specificWorkshopIdToSync || ''}|${deletedWorkshopId || ''}|${allowEmptyReset ? 1 : 0}`;
+            // حفظ مماثل ينتظر دوره: سيحمل آخر البيانات عند تنفيذه، فلا حاجة لحفظ ثانٍ
+            if (saveToCloudPending.has(key)) return saveToCloudPending.get(key);
+            const run = () => {
+                saveToCloudPending.delete(key);
+                return saveToCloudNow(specificWorkshopIdToSync, deletedWorkshopId, allowEmptyReset);
+            };
+            const p = saveToCloudQueue.then(run, run);
+            saveToCloudPending.set(key, p);
+            saveToCloudQueue = p.catch(() => false);
+            return p;
+        }
+
+        async function saveToCloudNow(specificWorkshopIdToSync = null, deletedWorkshopId = null, allowEmptyReset = false) {
             if (cloudWriteConflict) {
                 showToast('الحفظ متوقف بسبب تعديل أحدث من مستخدم آخر. احتفظ بنسخة من تعديلاتك قبل تحديث الصفحة.', '⚠️');
                 return false;
@@ -3269,7 +3288,8 @@ button:focus-visible, a:focus-visible {
                     }
                 }
 
-                const allCloudDocsForPhotos = await fetchAllDocsInCollection(FIRESTORE_COLLECTION, { recordVersions: false });
+                // هذا التحميل الداخلي لمستندات الصور فقط: لا يجوز أن يكتب أرقام نسخ الورشات فوق الأرقام الجديدة التي رجعها الحفظ
+                const allCloudDocsForPhotos = await fetchAllDocsInCollection(FIRESTORE_COLLECTION, { versionFilter: id => id.startsWith('tx_photo_doc_') });
                 const existingPhotoDocs = allCloudDocsForPhotos.filter(d => d.name.includes('/tx_photo_doc_'));
                 const desiredPhotoDocIds = new Set();
                 const allWorkshopsForPhotos = [...appState.workshops, ...appState.deletedWorkshops];
@@ -9195,10 +9215,15 @@ function exportProfessionLedgerExcelLegacy(){
         var strip = document.getElementById('stickyOfflineStrip'), msg = document.getElementById('stickyOfflineMsg');
         bar.classList.toggle('is-offline', off);
         if (strip) strip.classList.toggle('hidden', !off);
+        var isConflict = !!(label && label.indexOf('تعارض') === 0) && navigator.onLine && !window.__netDown;
+        var hdrMsg = document.querySelector('#headerOfflineStrip span');
+        if (hdrMsg) hdrMsg.textContent = isConflict ? 'تعارض حفظ — اضغط «تحديث» لتحميل أحدث نسخة' : 'لا يوجد اتصال بالإنترنت';
         if (off && msg) {
             msg.textContent = !navigator.onLine
                 ? 'لا يوجد اتصال بالإنترنت — لن تُحفظ التعديلات على السحابة حتى يعود الاتصال'
-                : (label && label.indexOf('فشل') === 0 ? label + ' — تحقق من الاتصال' : 'انقطع الاتصال بالسحابة — تتم إعادة المحاولة تلقائياً');
+                : (isConflict
+                    ? 'تعارض حفظ: تم تعديل البيانات من مكان آخر. اضغط «تحديث» لتحميل أحدث نسخة ثم أعد المحاولة'
+                    : (label && label.indexOf('فشل') === 0 ? label + ' — تحقق من الاتصال' : 'انقطع الاتصال بالسحابة — تتم إعادة المحاولة تلقائياً'));
         }
     };
     function wireConnectivity() {
