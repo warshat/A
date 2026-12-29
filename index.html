@@ -2781,7 +2781,7 @@ button:focus-visible, a:focus-visible {
         }
 
         // ==================== 5. LEGACY COLLECTIONS AUTO-RECOVERY ====================
-        async function fetchAllDocsInCollection(collectionName) {
+        async function fetchAllDocsInCollection(collectionName, opts = {}) {
             const docs = [];
             let pageToken = '';
             const seenTokens = new Set();
@@ -2793,7 +2793,7 @@ button:focus-visible, a:focus-visible {
                 const data = await res.json();
                 if (!data || !Array.isArray(data.documents)) throw new Error(`استجابة غير صالحة للمجموعة ${collectionName}`);
                 docs.push(...data.documents);
-                if (collectionName === FIRESTORE_COLLECTION && epochAtStart === cloudMutationEpoch) {
+                if (collectionName === FIRESTORE_COLLECTION && opts.recordVersions !== false && epochAtStart === cloudMutationEpoch) {
                     // إذا جرى حفظ أثناء هذا التحميل فأرقام النسخ هنا قديمة: لا نكتب فوق الأحدث
                     for (const doc of data.documents) {
                         const docId = String(doc?.name || '').split('/').pop();
@@ -3269,7 +3269,7 @@ button:focus-visible, a:focus-visible {
                     }
                 }
 
-                const allCloudDocsForPhotos = await fetchAllDocsInCollection(FIRESTORE_COLLECTION);
+                const allCloudDocsForPhotos = await fetchAllDocsInCollection(FIRESTORE_COLLECTION, { recordVersions: false });
                 const existingPhotoDocs = allCloudDocsForPhotos.filter(d => d.name.includes('/tx_photo_doc_'));
                 const desiredPhotoDocIds = new Set();
                 const allWorkshopsForPhotos = [...appState.workshops, ...appState.deletedWorkshops];
