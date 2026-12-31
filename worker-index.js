@@ -94,7 +94,7 @@ button{margin-top:18px;width:100%;padding:13px;border:0;border-radius:8px;backgr
 <label>اسم الشركة</label><input name="organization" required maxlength="160">
 <label>اسم المالك</label><input name="displayName" required maxlength="120">
 <label>البريد الإلكتروني</label><input name="email" type="email" required maxlength="254">
-<label>كلمة المرور (12 حرفاً على الأقل)</label><input name="password" type="password" minlength="12" required autocomplete="new-password">
+<label>كلمة المرور (4 محارف على الأقل)</label><input name="password" type="password" minlength="4" required autocomplete="new-password">
 <button>إنشاء الحساب</button></form><div id="msg" role="status"></div></main>
 <script>
 document.getElementById('f').addEventListener('submit',async e=>{
@@ -124,8 +124,8 @@ document.getElementById('f').addEventListener('submit',async e=>{
     const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body.password === "string" ? body.password : "";
     if (!organization || organization.length > 160 || !displayName || displayName.length > 120 ||
-        !validEmail(email) || password.length < 12 || password.length > 1024)
-      return json(request, env, { error: "تحقق من الحقول. كلمة المرور يجب ألا تقل عن 12 محرفاً." }, 400);
+        !validEmail(email) || password.length < 4 || password.length > 1024)
+      return json(request, env, { error: "تحقق من الحقول. كلمة المرور يجب ألا تقل عن 4 محارف." }, 400);
 
     let setupStage = "password_hash";
     try {
@@ -193,7 +193,7 @@ document.getElementById('f').addEventListener('submit',async e=>{
       (typeof body.email === "string" ? body.email.trim() : "");
     const password = typeof body.password === "string" ? body.password : "";
     const looksLikeEmail = validEmail(identifier);
-    const looksLikeLoginName = identifier.length >= 3 && identifier.length <= 80 &&
+    const looksLikeLoginName = identifier.length >= 2 && identifier.length <= 80 &&
       !/[\s\x00-\x1f\x7f]/.test(identifier);
     if ((!looksLikeEmail && !looksLikeLoginName) || !password || password.length > 1024)
       return json(request, env, { error: "Login name/email or password is incorrect" }, 401);
@@ -357,8 +357,8 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
       const password = typeof body.password === "string" ? body.password : "";
       if (body.role !== undefined && !["sub", "manager"].includes(body.role)) return json(request, env, { error: "Invalid account role" }, 400);
       const role = body.role === "manager" && canManageManagers ? "manager" : "user";
-      if (!validLogin(username) || !validName(displayName) || password.length < 12 || password.length > 1024)
-        return json(request, env, { error: "اسم الدخول أو الاسم غير صالح، وكلمة المرور يجب أن تكون 12 محرفاً على الأقل." }, 400);
+      if (!validLogin(username) || !validName(displayName) || password.length < 4 || password.length > 1024)
+        return json(request, env, { error: "اسم الدخول أو الاسم غير صالح، وكلمة المرور يجب أن تكون 4 محارف على الأقل." }, 400);
       if (body.role === "manager" && !canManageManagers) return json(request, env, { error: "Only the owner can create managers" }, 403);
       if (body.allowedWorkshops !== undefined && !Array.isArray(body.allowedWorkshops))
         return json(request, env, { error: "Invalid workshop permissions" }, 400);
@@ -422,8 +422,8 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
       const displayName = body.displayName === undefined ? null : String(body.displayName).trim();
       const phone = body.phone === undefined ? null : String(body.phone).trim();
       const password = body.password === undefined ? "" : String(body.password);
-      if (!validLogin(username) || (displayName !== null && !validName(displayName)) || (password && (password.length < 12 || password.length > 1024)))
-        return json(request, env, { error: "Invalid account data. New passwords must be at least 12 characters." }, 400);
+      if (!validLogin(username) || (displayName !== null && !validName(displayName)) || (password && (password.length < 4 || password.length > 1024)))
+        return json(request, env, { error: "بيانات غير صالحة. كلمة المرور الجديدة يجب أن تكون 4 محارف على الأقل." }, 400);
       if (body.role !== undefined && !["sub", "manager"].includes(body.role)) return json(request, env, { error: "Invalid account role" }, 400);
       const role = body.role === undefined ? target.role : body.role === "manager" && canManageManagers ? "manager" : "user";
       if (body.role === "manager" && !canManageManagers) return json(request, env, { error: "Only the owner can assign manager role" }, 403);
@@ -544,7 +544,7 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
     const identifier = typeof body.identifier === 'string' ? body.identifier.trim().toLowerCase() : '';
     const recoveryCode = typeof body.recoveryCode === 'string' ? body.recoveryCode.trim().toUpperCase() : '';
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-    if (identifier.length < 2 || identifier.length > 120 || !/^[A-F0-9]{32}$/.test(recoveryCode) || newPassword.length < 12 || newPassword.length > 1024)
+    if (identifier.length < 2 || identifier.length > 120 || !/^[A-F0-9]{32}$/.test(recoveryCode) || newPassword.length < 4 || newPassword.length > 1024)
       return json(request, env, { error:"بيانات الاستعادة غير صالحة." }, 400);
     try {
       const identifierHash = await sha256(identifier);
@@ -610,18 +610,23 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
     const displayName = body.displayName === undefined ? null : String(body.displayName).trim();
     const phone = body.phone === undefined ? null : String(body.phone).trim();
     const loginName = body.loginName === undefined ? null : String(body.loginName).trim();
+    const emailRaw = body.email === undefined ? undefined : String(body.email ?? "").trim().toLowerCase();
+    const clearEmail = emailRaw === "";            // إرسال بريد فارغ = حذف البريد والدخول باسم المستخدم فقط
+    const email = emailRaw ? emailRaw : null;
     const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
     const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
     const validLoginName = value => typeof value === "string" && value.length >= 2 && value.length <= 80 && !/[\s\x00-\x1f\x7f]/.test(value);
     const validDisplayName = value => typeof value === "string" && value.length >= 2 && value.length <= 100 && !/[\x00-\x1f\x7f]/.test(value);
     if ((loginName !== null && !validLoginName(loginName)) || (displayName !== null && !validDisplayName(displayName)) ||
-        (phone !== null && phone.length > 40) || (newPassword && (newPassword.length < 12 || newPassword.length > 1024)))
-      return json(request, env, { error:"بيانات الحساب غير صالحة. كلمة المرور الجديدة يجب أن تكون 12 محرفاً على الأقل." }, 400);
-    if (loginName === null && displayName === null && phone === null && !newPassword)
+        (phone !== null && phone.length > 40) || (newPassword && (newPassword.length < 4 || newPassword.length > 1024)))
+      return json(request, env, { error:"بيانات الحساب غير صالحة. كلمة المرور الجديدة يجب أن تكون 4 محارف على الأقل." }, 400);
+    if (email !== null && !validEmail(email))
+      return json(request, env, { error:"البريد الإلكتروني غير صالح." }, 400);
+    if (loginName === null && displayName === null && phone === null && !newPassword && email === null && !clearEmail)
       return json(request, env, { error:"لا توجد تغييرات للحفظ." }, 400);
     try {
       const tokenHash = await sha256(token);
-      const sessions = await sql`SELECT s.id AS session_id,s.user_id,u.password_hash,u.display_name FROM user_sessions s
+      const sessions = await sql`SELECT s.id AS session_id,s.user_id,u.password_hash,u.display_name,u.login_name FROM user_sessions s
         JOIN app_users u ON u.id=s.user_id
         WHERE s.token_hash=${tokenHash} AND s.expires_at>NOW() AND s.revoked_at IS NULL AND u.disabled_at IS NULL LIMIT 1`;
       const session = sessions[0];
@@ -630,13 +635,17 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
         WHERE user_id=${session.user_id} AND organization_id=${organizationId} AND member_status='active' LIMIT 1`;
       const membership = memberships[0];
       if (!membership) return json(request, env, { error:"Organization access denied" }, 403);
-      const changesIdentity = loginName !== null || newPassword !== "";
+      const changesIdentity = loginName !== null || newPassword !== "" || email !== null || clearEmail;
       if (changesIdentity) {
         if (!currentPassword) return json(request, env, { error:"أدخل كلمة المرور الحالية لتأكيد التغيير." }, 400);
         const checked = await sql`SELECT crypt(${currentPassword},${session.password_hash})=${session.password_hash} AS valid`;
         if (!checked[0]?.valid) return json(request, env, { error:"كلمة المرور الحالية غير صحيحة." }, 403);
       }
-      const profileFieldsChanged = displayName !== null || phone !== null || loginName !== null;
+      if ((email !== null || clearEmail) && membership.role !== 'owner')
+        return json(request, env, { error:"تغيير البريد الإلكتروني متاح للمدير الأساسي فقط." }, 403);
+      if (clearEmail && !(loginName !== null ? loginName : session.login_name))
+        return json(request, env, { error:"حدّد اسم مستخدم أولاً قبل حذف البريد الإلكتروني، حتى تستطيع الدخول." }, 400);
+      const profileFieldsChanged = displayName !== null || phone !== null || loginName !== null || email !== null || clearEmail;
       const firstProfileCompletion = !session.display_name && loginName === null && !newPassword;
       if (membership.role === 'user' && profileFieldsChanged && membership.permissions?.editOwnProfile !== true && !firstProfileCompletion)
         return json(request, env, { error:"لا تملك صلاحية تعديل بيانات الملف الشخصي." }, 403);
@@ -646,25 +655,31 @@ if (memberRoute && ["GET", "POST", "PATCH", "DELETE"].includes(request.method)) 
           OR (id=${session.user_id} AND lower(email)=lower(${loginName})) LIMIT 1`;
         if (collisions.length) return json(request, env, { error:"اسم الدخول مستخدم مسبقاً." }, 409);
       }
+      if (email !== null) {
+        const emailCollisions = await sql`SELECT id FROM app_users WHERE id<>${session.user_id}
+          AND (lower(email)=${email} OR lower(login_name)=${email}) LIMIT 1`;
+        if (emailCollisions.length) return json(request, env, { error:"هذا البريد مستخدم مسبقاً." }, 409);
+      }
       const updated = await sql`WITH changed AS (
           UPDATE app_users SET
+            email=CASE WHEN ${email !== null} THEN ${email} WHEN ${clearEmail} THEN NULL ELSE email END,
             login_name=CASE WHEN ${loginName !== null} THEN ${loginName} ELSE login_name END,
             display_name=CASE WHEN ${displayName !== null} THEN ${displayName} ELSE display_name END,
             phone=CASE WHEN ${phone !== null} THEN ${phone} ELSE phone END,
             password_hash=CASE WHEN ${newPassword !== ""} THEN crypt(${newPassword},gen_salt('bf',12)) ELSE password_hash END,
             password_changed_at=CASE WHEN ${newPassword !== ""} THEN NOW() ELSE password_changed_at END
-          WHERE id=${session.user_id} RETURNING id,login_name,display_name,phone
+          WHERE id=${session.user_id} RETURNING id,email,login_name,display_name,phone
         ), audit AS (
           INSERT INTO audit_logs (organization_id,user_id,action,table_name,record_id,details)
           SELECT ${organizationId},${session.user_id},'profile_updated','app_users',id,
-            ${JSON.stringify({loginNameChanged:loginName!==null,passwordChanged:newPassword!==""})}::jsonb FROM changed RETURNING id
-        ) SELECT changed.id,changed.login_name,changed.display_name,changed.phone FROM changed CROSS JOIN audit`;
-      if (newPassword) await sql`UPDATE user_sessions SET revoked_at=NOW()
+            ${JSON.stringify({loginNameChanged:loginName!==null,emailChanged:email!==null,emailCleared:clearEmail,passwordChanged:newPassword!==""})}::jsonb FROM changed RETURNING id
+        ) SELECT changed.id,changed.email,changed.login_name,changed.display_name,changed.phone FROM changed CROSS JOIN audit`;
+      if (newPassword || email !== null || clearEmail) await sql`UPDATE user_sessions SET revoked_at=NOW()
         WHERE user_id=${session.user_id} AND id<>${session.session_id} AND revoked_at IS NULL`;
-      return json(request, env, { status:"updated", user:{id:updated[0].id,loginName:updated[0].login_name || null,displayName:updated[0].display_name,phone:updated[0].phone || ""} });
+      return json(request, env, { status:"updated", user:{id:updated[0].id,email:updated[0].email || null,loginName:updated[0].login_name || null,displayName:updated[0].display_name,phone:updated[0].phone || ""} });
     } catch (error) {
       console.error("PROFILE_UPDATE_FAILED", { name:error?.name || "Error", code:error?.code || error?.cause?.code || "NO_CODE" });
-      if (error?.code === "23505" || error?.cause?.code === "23505") return json(request, env, { error:"اسم الدخول مستخدم مسبقاً." }, 409);
+      if (error?.code === "23505" || error?.cause?.code === "23505") return json(request, env, { error:"اسم الدخول أو البريد مستخدم مسبقاً." }, 409);
       return json(request, env, { error:"تعذر تحديث بيانات الحساب." }, 503);
     }
   }

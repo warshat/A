@@ -539,7 +539,7 @@ button:focus-visible, a:focus-visible {
             <form id="loginForm" class="space-y-4">
                 <div>
                     <label class="block text-xs font-extrabold text-slate-700 mb-1.5">البريد الإلكتروني</label>
-                    <input type="text" id="loginUsername" required autocomplete="username" placeholder="أدخل البريد الإلكتروني أو اسم الدخول..."
+                    <input type="text" id="loginUsername" required autocomplete="username" placeholder="أدخل اسم المستخدم..."
                         class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50 transition">
                 </div>
                 <div>
@@ -1713,6 +1713,12 @@ button:focus-visible, a:focus-visible {
                                     class="w-full px-3 py-2 rounded-xl border border-indigo-300 text-xs sm:text-sm font-bold bg-white">
                             </div>
                             <div>
+                                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">البريد الإلكتروني (اختياري)</label>
+                                <input type="email" id="adminEmailInput" dir="ltr" autocomplete="email" placeholder="name@gmail.com"
+                                    class="w-full px-3 py-2 rounded-xl border border-indigo-300 text-xs sm:text-sm font-bold bg-white text-left">
+                                <p class="text-[10px] font-bold text-slate-500 mt-1">لحذفه والدخول باسم المستخدم وكلمة المرور فقط: اكتب اسماً عادياً (بدون @) في «اسم الدخول» وامسح هذه الخانة.</p>
+                            </div>
+                            <div>
                                 <label class="block text-[11px] font-extrabold text-slate-700 mb-1">كلمة مرور جديدة (اختياري)</label>
                                 <input type="password" id="adminPasswordInput" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء على الحالية"
                                     class="w-full px-3 py-2 rounded-xl border border-indigo-300 text-xs sm:text-sm font-bold bg-white">
@@ -1799,7 +1805,7 @@ button:focus-visible, a:focus-visible {
                             </div>
                             <div>
                                 <label class="block text-[11px] font-extrabold text-slate-700 mb-1">كلمة مرور جديدة *</label>
-                                <input type="password" id="subPassword" required placeholder="12 محرفاً على الأقل" autocomplete="new-password"
+                                <input type="password" id="subPassword" required placeholder="4 محارف على الأقل" autocomplete="new-password"
                                     class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-bold bg-white">
                             </div>
                             <div>
@@ -2064,7 +2070,7 @@ button:focus-visible, a:focus-visible {
             </div>
             <form id="fpForm" onsubmit="submitForgotPassword(event)" class="p-4 sm:p-5 space-y-3">
                 <p class="text-[11px] font-bold text-slate-500 leading-relaxed">للمدير الأساسي: أدخل رمز الاستعادة الذي حفظته. إذا كنت مستخدماً فرعياً اطلب من المدير تغيير كلمة مرورك.</p>
-                <input type="text" id="fpUsername" required autocomplete="username" placeholder="البريد الإلكتروني أو اسم الدخول" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50">
+                <input type="text" id="fpUsername" required autocomplete="username" placeholder="اسم المستخدم" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50">
                 <input type="text" id="fpCode" required dir="ltr" autocomplete="off" autocapitalize="characters" placeholder="32 حرفاً/رقماً" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-black tracking-widest text-center bg-slate-50" style="font-family:ui-monospace,monospace">
                 <input type="password" id="fpNewPass" required autocomplete="new-password" placeholder="كلمة المرور الجديدة" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50">
                 <input type="password" id="fpNewPass2" required autocomplete="new-password" placeholder="تأكيد كلمة المرور الجديدة" class="w-full px-4 py-3 rounded-2xl border-2 border-slate-200 focus:border-indigo-600 focus:outline-none text-sm font-bold bg-slate-50">
@@ -3476,7 +3482,12 @@ button:focus-visible, a:focus-visible {
                 persistAuthSession(); enterApplication();
             } catch (err) {
                 clearAuthSession();
-                errBox.textContent = '⚠️ ' + (err && err.message ? err.message : 'تعذر تسجيل الدخول. تحقق من بيانات الحساب.');
+                const rawMsg = String(err && err.message ? err.message : '');
+                const friendlyMsg = /incorrect/i.test(rawMsg) ? 'اسم الدخول أو كلمة المرور غير صحيحة. تأكد من لغة لوحة المفاتيح وحالة الأحرف.'
+                    : /temporarily unavailable.*later|try again later/i.test(rawMsg) ? 'محاولات دخول خاطئة كثيرة. انتظر 15 دقيقة ثم أعد المحاولة.'
+                    : /Login service temporarily unavailable/i.test(rawMsg) ? 'خدمة الدخول غير متاحة مؤقتاً. أعد المحاولة بعد قليل.'
+                    : rawMsg;
+                errBox.textContent = '⚠️ ' + (friendlyMsg || 'تعذر تسجيل الدخول. تحقق من بيانات الحساب.');
                 errBox.classList.remove('hidden');
             } finally {
                 btn.disabled = false; btn.innerHTML = '<span>تسجيل الدخول إلى النظام</span>';
@@ -3634,7 +3645,7 @@ button:focus-visible, a:focus-visible {
             if (!newU || !newF || newU.length < 2 || /[\s\x00-\x1f\x7f]/.test(newU)) {
                 showToast('تحقق من اسم الدخول والاسم الشخصي.', '⚠️'); return;
             }
-            if (newP && newP.length < 12) { showToast('كلمة المرور الجديدة يجب أن تكون 12 محرفاً على الأقل.', '⚠️'); return; }
+            if (newP && newP.length < 4) { showToast('كلمة المرور الجديدة يجب أن تكون 4 محارف على الأقل.', '⚠️'); return; }
             const identityChanged = newU !== currentUser.username || !!newP;
             if (identityChanged && !currentPassword) { showToast('أدخل كلمة المرور الحالية لتأكيد تغيير بيانات الدخول.', '⚠️'); return; }
             try {
@@ -7643,6 +7654,7 @@ button:focus-visible, a:focus-visible {
 
             if (isRootAdmin) {
                 document.getElementById('adminUsernameInput').value = currentUser.username || appState.admin.username;
+                try { document.getElementById('adminEmailInput').value = (window.neonClient.snapshot().user?.email) || ''; } catch (e) {}
                 document.getElementById('adminPasswordInput').value = '';
                 document.getElementById('adminCurrentPasswordInput').value = '';
                 document.getElementById('adminPasswordInput').placeholder = 'اتركه فارغاً للإبقاء على كلمة المرور الحالية';
@@ -7666,24 +7678,51 @@ button:focus-visible, a:focus-visible {
             const ph = document.getElementById('adminPhoneInput').value.trim();
             const comp = document.getElementById('adminCompanyNameInput').value.trim();
             const currentPassword = document.getElementById('adminCurrentPasswordInput').value;
+            const emailRx = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            const oldEmail = String(window.neonClient.snapshot().user?.email || '').toLowerCase();
+            let newEmail = (document.getElementById('adminEmailInput')?.value || '').trim().toLowerCase();
+            // خانة البريد فارغة والحساب له بريد = المدير يريد حذف البريد والدخول باسم المستخدم فقط
+            const clearEmail = !!oldEmail && newEmail === '';
+            // إذا كتب المدير بريداً جديداً بخانة "اسم الدخول" فنعتبره تغييراً للبريد لا اسماً مستعاراً
+            let usernameField = u;
+            if (!clearEmail && (!newEmail || newEmail === oldEmail) && emailRx.test(u) && u.toLowerCase() !== oldEmail) {
+                newEmail = u.toLowerCase();
+                usernameField = currentUser.username;
+            }
+            if (clearEmail) {
+                if (emailRx.test(u)) { showToast('اكتب اسم مستخدم عادياً (بدون @) في خانة «اسم الدخول» قبل حذف البريد.', '⚠️'); return; }
+                if (!window.confirm('سيتم حذف البريد الإلكتروني من الحساب، وستدخل باسم المستخدم «' + u + '» وكلمة المرور فقط. تأكد أنك تتذكرهما. هل تريد المتابعة؟')) return;
+            }
             if (!u || !f || u.length < 2 || /[\s\x00-\x1f\x7f]/.test(u)) { showToast('تحقق من اسم الدخول والاسم الشخصي.', '⚠️'); return; }
-            if (p && p.length < 12) { showToast('كلمة المرور الجديدة يجب أن تكون 12 محرفاً على الأقل.', '⚠️'); return; }
-            const identityChanged = u !== currentUser.username || !!p;
+            if (newEmail && !emailRx.test(newEmail)) { showToast('البريد الإلكتروني غير صالح.', '⚠️'); return; }
+            if (p && p.length < 4) { showToast('كلمة المرور الجديدة يجب أن تكون 4 محارف على الأقل.', '⚠️'); return; }
+            const emailChanged = !!newEmail && newEmail !== oldEmail;
+            const usernameWasEmail = !!oldEmail && String(currentUser.username || '').toLowerCase() === oldEmail;
+            const loginNameChanged = usernameField !== currentUser.username;
+            const identityChanged = loginNameChanged || !!p || emailChanged || clearEmail;
             if (identityChanged && !currentPassword) { showToast('أدخل كلمة المرور الحالية لتأكيد تغيير بيانات الدخول.', '⚠️'); return; }
             try {
                 await window.neonClient.updateProfile({
-                    ...(u !== currentUser.username ? {loginName:u} : {}), displayName:f, phone:ph,
+                    ...(loginNameChanged ? {loginName:usernameField} : {}), displayName:f, phone:ph,
+                    ...(clearEmail ? {email:''} : (emailChanged ? {email:newEmail} : {})),
                     ...(p ? {newPassword:p} : {}), ...(identityChanged ? {currentPassword} : {})
                 });
-                appState.admin.username = u; appState.admin.password = '';
+                // إذا كان اسم الدخول المعروض هو البريد نفسه فيتبع البريد الجديد
+                const shownUsername = (emailChanged && usernameWasEmail && !loginNameChanged) ? newEmail : usernameField;
+                if (emailChanged || clearEmail) {
+                    try { document.getElementById('adminEmailInput').value = clearEmail ? '' : newEmail; } catch (e) {}
+                    try { document.getElementById('adminUsernameInput').value = shownUsername; } catch (e) {}
+                }
+                appState.admin.username = shownUsername; appState.admin.password = '';
                 appState.admin.fullName = f; appState.admin.phone = ph;
                 appState.admin.companyName = comp; appState.admin.companyLogo = draftCompanyLogo || '';
-                currentUser.username = u; currentUser.password = ''; currentUser.fullName = f; currentUser.phone = ph;
+                currentUser.username = shownUsername; currentUser.password = ''; currentUser.fullName = f; currentUser.phone = ph;
                 currentUser.companyName = comp; currentUser.companyLogo = draftCompanyLogo || '';
                 document.getElementById('adminPasswordInput').value = '';
                 document.getElementById('adminCurrentPasswordInput').value = '';
                 persistAuthSession(); updateCurrentUserHeaderBadge(); await saveToCloud();
-                showToast('تم تحديث بيانات المدير الأساسي والشركة.', '👑');
+                showToast(clearEmail ? 'تم حذف البريد. سجّل الدخول باسم المستخدم «' + shownUsername + '» وكلمة المرور.'
+                    : (emailChanged ? 'تم تغيير البريد الإلكتروني. سجّل الدخول به من الآن.' : 'تم تحديث بيانات المدير الأساسي والشركة.'), '👑');
             } catch (error) { showToast(error.message || 'تعذر تحديث بيانات المدير الأساسي.', '⚠️'); }
         }
 
@@ -7718,7 +7757,7 @@ button:focus-visible, a:focus-visible {
             document.getElementById('subUsername').value = '';
             document.getElementById('subPassword').value = '';
             document.getElementById('subPassword').required = true;
-            document.getElementById('subPassword').placeholder = '12 محرفاً على الأقل';
+            document.getElementById('subPassword').placeholder = '4 محارف على الأقل';
             document.getElementById('subFullName').value = '';
             document.getElementById('subPhone').value = '';
 
@@ -7788,8 +7827,8 @@ button:focus-visible, a:focus-visible {
             if (!username || username.length < 2 || /[\s\x00-\x1f\x7f]/.test(username)) {
                 showToast('اسم الدخول يجب أن يكون محرفين على الأقل ومن دون مسافات.', '⚠️'); return;
             }
-            if ((!existing && password.length < 12) || (password && password.length < 12)) {
-                showToast('كلمة المرور الجديدة يجب أن تكون 12 محرفاً على الأقل.', '⚠️'); return;
+            if ((!existing && password.length < 4) || (password && password.length < 4)) {
+                showToast('كلمة المرور الجديدة يجب أن تكون 4 محارف على الأقل.', '⚠️'); return;
             }
             if (existing && !existing.memberId) { showToast('تعذر تحديد معرّف الحساب السحابي.', '⚠️'); return; }
             const requestedRole = (currentUser.role === 'admin' && document.getElementById('subUserRoleSelect').value === 'manager') ? 'manager' : 'sub';
@@ -9961,7 +10000,7 @@ function exportProfessionLedgerExcelLegacy(){
         var code = normCode($('fpCode').value);
         var p1 = $('fpNewPass').value, p2 = $('fpNewPass2').value;
         if (!identifier || !/^[A-F0-9]{32}$/.test(code)) { fail('أدخل البريد أو اسم الدخول ورمز الاستعادة الكامل.'); return; }
-        if (p1.length < 12) { fail('كلمة المرور الجديدة يجب أن تكون 12 محرفاً على الأقل.'); return; }
+        if (p1.length < 4) { fail('كلمة المرور الجديدة يجب أن تكون 4 محارف على الأقل.'); return; }
         if (p1 !== p2) { fail('كلمتا المرور غير متطابقتين.'); return; }
         if (!window.neonClient) { fail('تعذر الاتصال بخدمة الحسابات.'); return; }
         btn.disabled = true; var label = btn.innerHTML; btn.innerHTML = '<span class="pl-spin"></span>';
